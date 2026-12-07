@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { APP_REGISTRY, getKeepWarmConfig, resolveRoute } from '../src/index.js';
+import worker, {
+  APP_REGISTRY,
+  getKeepWarmConfig,
+  isAllowedOrigin,
+  resolveRoute,
+  sanitizeRedirectLocation,
+} from '../src/index.js';
 
 function createMockCache() {
   const store = new Map();
@@ -281,4 +287,206 @@ test('5. Slow (>timeout) or 502 HTML navigation renders branded auto-wake splash
   const htmlSlow = await resSlow.text();
   assert.ok(htmlSlow.includes('MiniCSKH'));
   assert.ok(htmlSlow.includes('/cskh/healthz'));
+});
+
+test('6. Security #3: Protocol-relative SSRF (/dms//evil.com & backslash paths) cannot reach arbitrary hosts', async () => {
+  const fetchedUrls = [];
+  const env = {
+    __FETCH: async req => {
+      fetchedUrls.push(req.url);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  };
+
+  // Standard fetch: /dms//evil.com/api must normalize to minidms-tk.onrender.com, never evil.com
+  const res = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms//evil.com/api?x=1', {
+      headers: { Authorization: 'Bearer secret', Cookie: 'sid=1' },
+    }),
+    env,
+    createCtx()
+  );
+  assert.equal(res.status, 200);
+  assert.equal(fetchedUrls.length, 1);
+  assert.equal(new URL(fetchedUrls[0]).origin, 'https://minidms-tk.onrender.com');
+  assert.equal(fetchedUrls[0], 'https://minidms-tk.onrender.com/evil.com/api?x=1');
+
+  // WebSocket pass-through: /dms//evil.com/hubs/chat must also stay on minidms-tk.onrender.com
+  const wsRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms//evil.com/hubs/chat', {
+      headers: { Upgrade: 'websocket', Connection: 'Upgrade' },
+    }),
+    env,
+    createCtx()
+  );
+  assert.equal(wsRes.status, 200);
+  assert.equal(new URL(fetchedUrls[1]).origin, 'https://minidms-tk.onrender.com');
+
+  // Backslash in leading authority position is flagged by resolveRoute
+  const badResolved = resolveRoute('/dms/\\evil.com/api', {});
+  assert.equal(badResolved.invalidPath, true);
+
+  // Even with raw backslash or encoded %5C in Request URL, upstream origin MUST stay minidms-tk.onrender.com
+  const resBs = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/\\evil.com/api?x=2'),
+    env,
+    createCtx()
+  );
+  assert.equal(resBs.status, 200);
+  assert.equal(new URL(fetchedUrls[2]).origin, 'https://minidms-tk.onrender.com');
+
+  const resEncBs = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/%5Cevil.com/api?x=3'),
+    env,
+    createCtx()
+  );
+  assert.equal(resEncBs.status, 200);
+  assert.equal(new URL(fetchedUrls[3]).origin, 'https://minidms-tk.onrender.com');
+});
+
+test('7. Security #4: Backslash (/\\evil.com) and protocol-relative (//evil.com) redirects are blocked', async () => {
+  // Direct unit checks on sanitizeRedirectLocation for both root (stripPrefix='') and prefixed routes
+  const rootMatch = { origin: 'https://minisso.onrender.com', stripPrefix: '' };
+  const dmsMatch = { origin: 'https://minidms-tk.onrender.com', stripPrefix: '/dms' };
+
+  assert.equal(sanitizeRedirectLocation('/\\evil.com', rootMatch, 'https://vinacore-portal.pages.dev'), null);
+  assert.equal(sanitizeRedirectLocation('/\\evil.com', dmsMatch, 'https://vinacore-portal.pages.dev'), null);
+  assert.equal(sanitizeRedirectLocation('//evil.com', rootMatch, 'https://vinacore-portal.pages.dev'), null);
+  assert.equal(sanitizeRedirectLocation('/\t/evil.com', rootMatch, 'https://vinacore-portal.pages.dev'), null);
+  assert.equal(sanitizeRedirectLocation('/customer?next=1', rootMatch, 'https://vinacore-portal.pages.dev'), '/customer?next=1');
+  assert.equal(sanitizeRedirectLocation('/login?next=1', dmsMatch, 'https://vinacore-portal.pages.dev'), '/dms/login?next=1');
+
+  // End-to-end proxy test stripping Location: /\evil.com
+  const env = {
+    __FETCH: async req => {
+      const target = new URL(req.url).searchParams.get('loc');
+      return new Response(null, { status: 302, headers: { Location: target } });
+    },
+  };
+
+  const resBackslash = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/auth?loc=' + encodeURIComponent('/\\evil.com')),
+    env,
+    createCtx()
+  );
+  assert.equal(resBackslash.status, 302);
+  assert.equal(resBackslash.headers.get('Location'), null);
+
+  const resDoubleSlash = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/auth?loc=' + encodeURIComponent('//evil.com')),
+    env,
+    createCtx()
+  );
+  assert.equal(resDoubleSlash.status, 302);
+  assert.equal(resDoubleSlash.headers.get('Location'), null);
+});
+
+test('8. Security #5: X-Api-Key bypasses cache, private/Set-Cookie never cached, CORS never leaked from cache or wildcarded', async () => {
+  const mockCache = createMockCache();
+  let upstreamCalls = 0;
+  const env = {
+    __CACHE: mockCache,
+    ALLOWED_ORIGINS: 'https://app.vinacore.vn',
+    __FETCH: async req => {
+      upstreamCalls++;
+      const u = new URL(req.url);
+      if (u.pathname.includes('private')) {
+        return new Response(JSON.stringify({ secret: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=60' },
+        });
+      }
+      if (u.pathname.includes('no-store')) {
+        return new Response(JSON.stringify({ secret: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        });
+      }
+      if (u.pathname.includes('no-cache')) {
+        return new Response(JSON.stringify({ secret: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+        });
+      }
+      if (u.pathname.includes('set-cookie')) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'sid=xyz; HttpOnly; Secure' },
+        });
+      }
+      return new Response(JSON.stringify({ public: true, call: upstreamCalls }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  };
+
+  // A. Upstream Cache-Control: private, no-store, no-cache, Set-Cookie -> NEVER cached
+  for (const seg of ['private', 'no-store', 'no-cache', 'set-cookie']) {
+    const ctx = createCtx();
+    const res = await worker.fetch(
+      new Request(`https://edge.vinacore.pages.dev/dms/api/v1/public/${seg}`),
+      env,
+      ctx
+    );
+    await ctx.flush();
+    assert.equal(res.headers.get('X-Edge-Cache'), 'BYPASS');
+    assert.equal(mockCache.store.size, 0, `Cache must remain empty for ${seg}`);
+  }
+
+  // B. Public GET from allowed origin caches body WITHOUT storing CORS headers
+  const ctxPub = createCtx();
+  const resPub = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer', {
+      headers: { Origin: 'https://vinacore-portal.pages.dev' },
+    }),
+    env,
+    ctxPub
+  );
+  await ctxPub.flush();
+  assert.equal(resPub.headers.get('X-Edge-Cache'), 'MISS');
+  assert.equal(resPub.headers.get('Access-Control-Allow-Origin'), 'https://vinacore-portal.pages.dev');
+  assert.equal(resPub.headers.get('Access-Control-Allow-Credentials'), 'true');
+  assert.equal(mockCache.store.size, 1);
+
+  const [cachedEntry] = Array.from(mockCache.store.values());
+  assert.equal(cachedEntry.headers.get('Access-Control-Allow-Origin'), null);
+  assert.equal(cachedEntry.headers.get('Access-Control-Allow-Credentials'), null);
+  assert.equal(cachedEntry.headers.get('Vary'), null);
+
+  // C. X-Api-Key must NEVER read from or write to cache
+  const callsBeforeApiKey = upstreamCalls;
+  const ctxKey = createCtx();
+  const resKey = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer', {
+      headers: { 'X-Api-Key': 'tenant-secret-key' },
+    }),
+    env,
+    ctxKey
+  );
+  await ctxKey.flush();
+  assert.equal(resKey.headers.get('X-Edge-Cache'), 'BYPASS');
+  assert.equal(upstreamCalls, callsBeforeApiKey + 1);
+  assert.equal(mockCache.store.size, 1);
+
+  // D. Untrusted PaaS origins must NOT receive CORS headers (neither on MISS nor cache HIT)
+  for (const badOrigin of ['https://evil.pages.dev', 'https://evil.workers.dev', 'https://evil.onrender.com']) {
+    assert.equal(isAllowedOrigin(badOrigin, env), false);
+    const resEvilHit = await worker.fetch(
+      new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer', {
+        headers: { Origin: badOrigin },
+      }),
+      env,
+      createCtx()
+    );
+    assert.equal(resEvilHit.headers.get('X-Edge-Cache'), 'HIT');
+    assert.equal(resEvilHit.headers.get('Access-Control-Allow-Origin'), null);
+    assert.equal(resEvilHit.headers.get('Access-Control-Allow-Credentials'), null);
+  }
+
+  // E. Exact allowlisted origins (deployed origin, dev localhost, ALLOWED_ORIGINS) receive CORS headers
+  assert.equal(isAllowedOrigin('https://vinacore-portal.pages.dev', env), true);
+  assert.equal(isAllowedOrigin('https://minidms-tk.onrender.com', env), true);
+  assert.equal(isAllowedOrigin('http://localhost:5173', env), true);
+  assert.equal(isAllowedOrigin('https://app.vinacore.vn', env), true);
 });

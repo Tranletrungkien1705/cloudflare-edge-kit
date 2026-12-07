@@ -14,6 +14,7 @@ WAKE_SPLASH_TIMEOUT_MS = "6000"
 EDGE_CACHE_TTL_SEC = "120"
 EDGE_CACHE_SWR_SEC = "600"
 STATUS_CACHE_TTL_SEC = "30"
+ALLOWED_ORIGINS = "https://vinacore-portal.pages.dev"
 
 # Tuy chon ghi de origin cho bat ky app nao:
 # DMS_ORIGIN = "https://minidms-tk.onrender.com"

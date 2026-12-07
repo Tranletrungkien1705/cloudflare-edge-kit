@@ -145,6 +145,46 @@ export function getKeepWarmConfig(env) {
   };
 }
 
+export const DEFAULT_ALLOWED_ORIGINS = new Set([
+  ...APP_REGISTRY.map(app => {
+    try {
+      return new URL(app.origin).origin.toLowerCase();
+    } catch {
+      return app.origin.toLowerCase();
+    }
+  }),
+  'https://vinacore-portal.pages.dev',
+]);
+
+function parseAllowedOrigins(env) {
+  const allowed = new Set(DEFAULT_ALLOWED_ORIGINS);
+  if (env?.PAGES_ORIGIN) {
+    try {
+      allowed.add(new URL(String(env.PAGES_ORIGIN).trim()).origin.toLowerCase());
+    } catch {}
+  }
+  for (const app of APP_REGISTRY) {
+    const origin = getOrigin(app, env);
+    try {
+      allowed.add(new URL(origin).origin.toLowerCase());
+    } catch {}
+  }
+  if (env?.ALLOWED_ORIGINS) {
+    for (const raw of String(env.ALLOWED_ORIGINS).split(',')) {
+      const entry = raw.trim().toLowerCase();
+      if (!entry) continue;
+      if (entry.startsWith('http://') || entry.startsWith('https://')) {
+        try {
+          allowed.add(new URL(entry).origin.toLowerCase());
+        } catch {}
+      } else {
+        allowed.add(entry);
+      }
+    }
+  }
+  return allowed;
+}
+
 export function isAllowedOrigin(origin, env) {
   if (!origin) return false;
   try {
@@ -152,18 +192,11 @@ export function isAllowedOrigin(origin, env) {
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
     const h = u.hostname.toLowerCase();
     if (h === 'localhost' || h === '127.0.0.1') return true;
-    if (h.endsWith('.pages.dev') || h.endsWith('.workers.dev') || h.endsWith('.onrender.com')) return true;
-    if (env?.ALLOWED_ORIGINS) {
-      const custom = String(env.ALLOWED_ORIGINS)
-        .split(',')
-        .map(s => s.trim().toLowerCase())
-        .filter(Boolean);
-      if (custom.includes(origin.toLowerCase()) || custom.includes(h)) return true;
-    }
+    const allowed = parseAllowedOrigins(env);
+    return allowed.has(u.origin.toLowerCase()) || allowed.has(h);
   } catch {
     return false;
   }
-  return false;
 }
 
 export function applyCorsAndSecurity(headers, request, env) {
@@ -172,6 +205,9 @@ export function applyCorsAndSecurity(headers, request, env) {
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Access-Control-Allow-Credentials', 'true');
     headers.append('Vary', 'Origin');
+  } else {
+    headers.delete('Access-Control-Allow-Origin');
+    headers.delete('Access-Control-Allow-Credentials');
   }
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   headers.set(
@@ -206,10 +242,21 @@ export function resolveRoute(pathname, env) {
   for (const app of APP_REGISTRY) {
     if (pathname === app.prefix || pathname.startsWith(app.prefix + '/')) {
       const rest = pathname.slice(app.prefix.length) || '/';
+      const stripped = rest.replace(/^\/+/, '');
+      if (stripped.startsWith('\\')) {
+        return {
+          app,
+          origin: getOrigin(app, env),
+          upstreamPath: rest,
+          stripPrefix: app.prefix,
+          invalidPath: true,
+        };
+      }
+      const upstreamPath = '/' + stripped;
       return {
         app,
         origin: getOrigin(app, env),
-        upstreamPath: rest,
+        upstreamPath,
         stripPrefix: app.prefix,
       };
     }
@@ -220,8 +267,14 @@ export function resolveRoute(pathname, env) {
 
 export function isPublicEdgeCacheable(request, upstreamPath) {
   if (request.method !== 'GET') return false;
-  // Strictly never cache authenticated requests to prevent cross-user cache leaks
-  if (request.headers.has('Authorization') || request.headers.has('Cookie')) return false;
+  // Strictly never cache authenticated or API-key requests to prevent cross-tenant/user leaks
+  if (
+    request.headers.has('Authorization') ||
+    request.headers.has('Cookie') ||
+    request.headers.has('X-Api-Key')
+  ) {
+    return false;
+  }
 
   const url = new URL(request.url);
   if (url.searchParams.has('nocache') || url.searchParams.has('fresh')) return false;
@@ -257,18 +310,37 @@ export function stripUnsafeForwardHeaders(headers, isWebSocket = false) {
 
 export function sanitizeRedirectLocation(location, match, requestOrigin) {
   if (!location) return null;
-  if (location.startsWith('/') && !location.startsWith('//')) {
-    return match.stripPrefix ? `${match.stripPrefix}${location}` : location;
+  const loc = String(location).trim();
+  if (!loc || /[\r\n]/.test(loc)) return null;
+
+  if (loc.startsWith('/')) {
+    if (/^\/[\/\\]/.test(loc)) return null;
+    try {
+      const reqUrl = new URL(requestOrigin);
+      const rawResolved = new URL(loc, reqUrl.origin);
+      if (rawResolved.origin !== reqUrl.origin) return null;
+      const candidate = match.stripPrefix ? `${match.stripPrefix}${loc}` : loc;
+      const resolved = new URL(candidate, reqUrl.origin);
+      if (resolved.origin !== reqUrl.origin) return null;
+      return candidate;
+    } catch {
+      return null;
+    }
   }
+
   try {
-    const parsed = new URL(location);
+    const parsed = new URL(loc);
     const reqUrl = new URL(requestOrigin);
-    if (parsed.origin === match.origin) {
+    const matchOrigin = new URL(match.origin).origin;
+    if (parsed.origin === matchOrigin) {
       const path = parsed.pathname + parsed.search + parsed.hash;
-      return match.stripPrefix ? `${match.stripPrefix}${path}` : path;
+      const candidate = match.stripPrefix ? `${match.stripPrefix}${path}` : path;
+      const resolved = new URL(candidate, reqUrl.origin);
+      if (resolved.origin !== reqUrl.origin) return null;
+      return candidate;
     }
     if (parsed.origin === reqUrl.origin) {
-      return location;
+      return loc;
     }
     return null;
   } catch {
@@ -449,6 +521,8 @@ export default {
         const cachedStatus = await edgeCache.match(statusCacheKey);
         if (cachedStatus) {
           const hitHeaders = new Headers(cachedStatus.headers);
+          hitHeaders.delete('Access-Control-Allow-Origin');
+          hitHeaders.delete('Access-Control-Allow-Credentials');
           applyCorsAndSecurity(hitHeaders, request, env);
           hitHeaders.set('X-Edge-Cache', 'HIT');
           return new Response(cachedStatus.body, { status: cachedStatus.status, headers: hitHeaders });
@@ -458,18 +532,20 @@ export default {
       const payload = await pingKeepWarmTargets(env, fetchImpl);
       payload.edgeColo = request.cf?.colo || 'local';
       const statusTtl = Number(env?.STATUS_CACHE_TTL_SEC || 30);
-      const resHeaders = new Headers({
+      const cacheHeaders = new Headers({
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': `public, max-age=${statusTtl}, s-maxage=${statusTtl}`,
-        'X-Edge-Cache': edgeCache ? 'MISS' : 'BYPASS',
       });
-      applyCorsAndSecurity(resHeaders, request, env);
 
-      const response = new Response(JSON.stringify(payload), { status: 200, headers: resHeaders });
+      const cacheResponse = new Response(JSON.stringify(payload), { status: 200, headers: cacheHeaders });
       if (edgeCache && ctx?.waitUntil) {
-        ctx.waitUntil(edgeCache.put(statusCacheKey, response.clone()));
+        ctx.waitUntil(edgeCache.put(statusCacheKey, cacheResponse.clone()));
       }
-      return response;
+
+      const clientHeaders = new Headers(cacheHeaders);
+      clientHeaders.set('X-Edge-Cache', edgeCache ? 'MISS' : 'BYPASS');
+      applyCorsAndSecurity(clientHeaders, request, env);
+      return new Response(cacheResponse.body, { status: 200, headers: clientHeaders });
     }
 
     // 3. Prefix Route Resolution across 35 apps
@@ -487,10 +563,34 @@ export default {
       );
     }
 
-    const targetUrl = new URL(match.upstreamPath + url.search, match.origin);
+    const makeInvalidUpstreamResponse = () => {
+      const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
+      applyCorsAndSecurity(h, request, env);
+      return new Response(JSON.stringify({ error: 'Invalid upstream path' }), { status: 400, headers: h });
+    };
+
+    if (match.invalidPath || /^\/[\/\\]/.test(match.upstreamPath)) {
+      return makeInvalidUpstreamResponse();
+    }
+
+    let expectedOrigin;
+    let targetUrl;
+    try {
+      expectedOrigin = new URL(match.origin).origin;
+      targetUrl = new URL(match.upstreamPath + url.search, match.origin);
+    } catch {
+      return makeInvalidUpstreamResponse();
+    }
+
+    if (targetUrl.origin !== expectedOrigin) {
+      return makeInvalidUpstreamResponse();
+    }
 
     // 4. Transparent WebSocket pass-through (SignalR Hubs / WebRTC signaling)
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      if (targetUrl.origin !== expectedOrigin) {
+        return makeInvalidUpstreamResponse();
+      }
       const wsHeaders = stripUnsafeForwardHeaders(request.headers, true);
       wsHeaders.set('X-Forwarded-Host', url.host);
       wsHeaders.set('X-Forwarded-Proto', 'https');
@@ -498,7 +598,7 @@ export default {
       return fetchImpl(new Request(targetUrl.toString(), { method: request.method, headers: wsHeaders }));
     }
 
-    // 5. Public GET Edge Cache (strictly skips Authorization or Cookie!)
+    // 5. Public GET Edge Cache (strictly skips Authorization, Cookie, or X-Api-Key)
     const cacheable = Boolean(edgeCache) && isPublicEdgeCacheable(request, match.upstreamPath);
     let cacheKey = null;
     if (cacheable) {
@@ -506,6 +606,8 @@ export default {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
         const hitHeaders = new Headers(cached.headers);
+        hitHeaders.delete('Access-Control-Allow-Origin');
+        hitHeaders.delete('Access-Control-Allow-Credentials');
         applyCorsAndSecurity(hitHeaders, request, env);
         hitHeaders.set('X-Edge-Cache', 'HIT');
         hitHeaders.set('X-Upstream-Service', match.origin);
@@ -514,6 +616,9 @@ export default {
     }
 
     // 6. Forward request with safe header stripping
+    if (targetUrl.origin !== expectedOrigin) {
+      return makeInvalidUpstreamResponse();
+    }
     const fwdHeaders = stripUnsafeForwardHeaders(request.headers, false);
     fwdHeaders.set('X-Forwarded-Host', url.host);
     fwdHeaders.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
@@ -605,23 +710,37 @@ export default {
       else resHeaders.delete('Location');
     }
 
-    applyCorsAndSecurity(resHeaders, request, env);
-    resHeaders.set('X-Upstream-Service', match.origin);
-    resHeaders.set('X-Edge-Cache', cacheable ? 'MISS' : 'BYPASS');
+    // 9. Store safe public GET in Edge Cache BEFORE applying per-request CORS headers
+    const upstreamCacheControl = (upstreamRes.headers.get('Cache-Control') || '').toLowerCase();
+    const hasPrivateOrNoCache = /\b(private|no-store|no-cache)\b/.test(upstreamCacheControl);
+    const hasSetCookie = upstreamRes.headers.has('Set-Cookie') || resHeaders.has('Set-Cookie');
+    const shouldStoreInCache = cacheable && cacheKey && upstreamRes.status === 200 && !hasSetCookie && !hasPrivateOrNoCache;
 
-    // 9. Store safe public GET in Edge Cache with Stale-While-Revalidate
-    const hasSetCookie = resHeaders.has('Set-Cookie');
-    if (cacheable && cacheKey && upstreamRes.status === 200 && !hasSetCookie) {
+    if (shouldStoreInCache) {
       const ttl = Number(env?.EDGE_CACHE_TTL_SEC || 120);
       const swr = Number(env?.EDGE_CACHE_SWR_SEC || 600);
-      resHeaders.set('Cache-Control', `public, max-age=${ttl}, stale-while-revalidate=${swr}`);
-      const responseToCache = new Response(upstreamRes.body, { status: upstreamRes.status, headers: resHeaders });
+      const cacheHeaders = new Headers(resHeaders);
+      cacheHeaders.delete('Access-Control-Allow-Origin');
+      cacheHeaders.delete('Access-Control-Allow-Credentials');
+      cacheHeaders.delete('Access-Control-Allow-Methods');
+      cacheHeaders.delete('Access-Control-Allow-Headers');
+      cacheHeaders.set('Cache-Control', `public, max-age=${ttl}, stale-while-revalidate=${swr}`);
+
+      const responseToCache = new Response(upstreamRes.body, { status: upstreamRes.status, headers: cacheHeaders });
       if (ctx?.waitUntil) {
         ctx.waitUntil(edgeCache.put(cacheKey, responseToCache.clone()));
       }
-      return responseToCache;
+
+      const clientHeaders = new Headers(cacheHeaders);
+      applyCorsAndSecurity(clientHeaders, request, env);
+      clientHeaders.set('X-Upstream-Service', match.origin);
+      clientHeaders.set('X-Edge-Cache', 'MISS');
+      return new Response(responseToCache.body, { status: responseToCache.status, headers: clientHeaders });
     }
 
+    applyCorsAndSecurity(resHeaders, request, env);
+    resHeaders.set('X-Upstream-Service', match.origin);
+    resHeaders.set('X-Edge-Cache', 'BYPASS');
     return new Response(upstreamRes.body, { status: upstreamRes.status, headers: resHeaders });
   },
 
