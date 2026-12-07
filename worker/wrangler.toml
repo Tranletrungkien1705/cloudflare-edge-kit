@@ -1,0 +1,23 @@
+name = "vinacore-edge-gateway"
+main = "src/index.js"
+compatibility_date = "2025-05-01"
+workers_dev = true
+
+[triggers]
+# 4-Account Safe Keep-Warm Cron: moi 10 phut (1 app/tai khoan => 720h/thang < 750h han muc)
+crons = ["*/10 * * * *"]
+
+[vars]
+# Toi da 1 app moi tai khoan (4 slot: acc-1=dms, acc-2=sso, acc-3=macro, acc-4=contract)
+KEEP_WARM_KEYS = "dms,sso,macro,contract"
+WAKE_SPLASH_TIMEOUT_MS = "6000"
+EDGE_CACHE_TTL_SEC = "120"
+EDGE_CACHE_SWR_SEC = "600"
+STATUS_CACHE_TTL_SEC = "30"
+
+# Tuy chon ghi de origin cho bat ky app nao:
+# DMS_ORIGIN = "https://minidms-tk.onrender.com"
+# SSO_ORIGIN = "https://minisso.onrender.com"
+# MACRO_ORIGIN = "https://macroflowatlas.onrender.com"
+# CONTRACT_ORIGIN = "https://minicontract-512u.onrender.com"
+# PAGES_ORIGIN = "https://vinacore-portal.pages.dev"

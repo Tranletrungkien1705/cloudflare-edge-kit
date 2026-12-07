@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><text x='16' y='22' text-anchor='middle' fill='white' font-family='sans-serif' font-size='16' font-weight='bold'>V</text></svg>" />
+  <title>VinaCore Cloud — Cổng Dịch vụ Doanh nghiệp Tập trung (35 Ứng dụng)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #162033;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --hot: #f97316;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+    }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff;
+    }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+      transition: background .15s, border-color .15s, transform .05s;
+    }
+    .btn:hover { background: #273549; border-color: #475569; }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn.primary:hover { background: var(--primary-hover); }
+    .btn.ok { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+    .btn.sm { padding: 5px 10px; font-size: 12px; }
+
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 48px; }
+    .summary {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); }
+    .kpi .val { font-size: 24px; font-weight: 800; margin-top: 4px; }
+    .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tab {
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .search {
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 12px; border-radius: 8px; min-width: 260px; font-size: 13px;
+    }
+    .search:focus { outline: none; border-color: var(--primary); }
+
+    .tip {
+      background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3);
+      color: #bfdbfe; border-radius: 10px; padding: 10px 14px; font-size: 12.5px; margin-bottom: 18px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center;
+    }
+
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(315px, 1fr)); gap: 14px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px; transition: border-color .15s;
+    }
+    .card.is-hot {
+      border-color: rgba(249, 115, 22, 0.5);
+      background: linear-gradient(180deg, rgba(249, 115, 22, 0.06) 0%, var(--surface) 45%);
+    }
+    .card:hover { border-color: #60a5fa; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .app-name { font-size: 16px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .cat-tag {
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+      padding: 2px 7px; border-radius: 6px; background: rgba(148,163,184,0.16); color: #cbd5e1;
+    }
+    .warm-badge {
+      font-size: 10px; font-weight: 700; letter-spacing: .03em;
+      padding: 2px 8px; border-radius: 999px;
+      background: rgba(249, 115, 22, 0.18); border: 1px solid rgba(249, 115, 22, 0.48); color: #fdba74;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .status {
+      font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .status .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .status.idle { background: rgba(148,163,184,0.14); color: var(--muted); }
+    .status.waking { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    .status.ready { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+    .status.fail { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .desc { font-size: 12.5px; color: #cbd5e1; line-height: 1.45; flex: 1; }
+    .url-line {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; color: #93c5fd;
+      background: var(--surface-2); border: 1px solid #283548; border-radius: 6px; padding: 5px 8px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .meta { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .card-actions { display: flex; gap: 8px; margin-top: 2px; }
+    .card-actions .open { flex: 1; justify-content: center; }
+
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); display: none;
+      place-items: center; padding: 16px; z-index: 50;
+    }
+    .modal-bg.open { display: grid; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      width: min(860px, 100%); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .modal-head h2 { margin: 0; font-size: 16px; }
+    .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .url-row { display: grid; grid-template-columns: 165px 1fr; gap: 10px; align-items: center; }
+    .url-row label { font-size: 13px; font-weight: 600; }
+    .url-row input {
+      width: 100%; background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+      padding: 7px 10px; border-radius: 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+    }
+    .modal-foot {
+      padding: 12px 18px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    }
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; background: #1e293b; border: 1px solid #3b82f6;
+      color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 60;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    .toast.show { display: block; }
+    @media (max-width: 640px) {
+      .url-row { grid-template-columns: 1fr; gap: 4px; }
+      .search { width: 100%; min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">V</div>
+      <div>
+        <h1>VinaCore Cloud</h1>
+        <p>Cổng truy cập tập trung 35 ứng dụng quản trị doanh nghiệp • Edge 0ms &amp; 4 Slot 24/7 Keep-Warm</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a class="btn ok" href="/customer">Trung tâm Khách hàng ↗</a>
+      <button class="btn primary" id="btnWakeAll">Kiểm tra toàn hệ thống</button>
+      <button class="btn" id="btnCheckSso">Kiểm tra MiniSSO</button>
+      <button class="btn" id="btnCheckEdge">Kiểm tra 4 Hot Apps</button>
+      <button class="btn" id="btnConfig">Cấu hình URL &amp; Edge</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="summary">
+      <div class="kpi">
+        <div class="label">Tổng số dịch vụ</div>
+        <div class="val" id="kpiTotal">35</div>
+        <div class="sub">Toàn hệ sinh thái VinaCore</div>
+      </div>
+      <div class="kpi">
+        <div class="label">24/7 Keep-Warm</div>
+        <div class="val" style="color:var(--hot)" id="kpiHot">4</div>
+        <div class="sub">1 app / 1 tài khoản (720h &lt; 750h)</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Đang sẵn sàng</div>
+        <div class="val" style="color:var(--ok)" id="kpiReady">0</div>
+        <div class="sub">Phản hồi health endpoint</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Đang khởi tạo kết nối</div>
+        <div class="val" style="color:var(--warn)" id="kpiWaking">0</div>
+        <div class="sub">Đồng bộ trạng thái tức thì</div>
+      </div>
+      <div class="kpi">
+        <div class="label">MiniSSO OIDC</div>
+        <div class="val" style="font-size:16px;margin-top:8px" id="kpiSso">Chưa kiểm tra</div>
+        <div class="sub" id="kpiSsoSub">RS256 + CORS Đa miền</div>
+      </div>
+    </section>
+
+    <div class="tip">
+      <span><strong>4 App Giữ Ấm 24/7 (0s Cold Start):</strong> <code>MiniDMS</code> (Acc #1), <code>MiniSSO</code> (Acc #2 — giữ đăng nhập cho cả 35 app), <code>MacroFlowAtlas</code> (Acc #3), <code>MiniContract</code> (Acc #4). Các app còn lại tự đánh thức qua màn hình chờ thông minh trên Edge Gateway.</span>
+    </div>
+
+    <div class="toolbar">
+      <div class="tabs" id="catTabs"></div>
+      <input class="search" id="searchBox" placeholder="Tìm nhanh app, prefix (/dms, /wms...), URL..." />
+    </div>
+
+    <section class="grid" id="appGrid"></section>
+  </main>
+
+  <div class="modal-bg" id="cfgModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cfgTitle">
+      <div class="modal-head">
+        <h2 id="cfgTitle">Cấu hình URL Edge Gateway &amp; từng ứng dụng</h2>
+        <button class="btn sm" id="btnCloseCfg">Đóng</button>
+      </div>
+      <div class="modal-body" id="cfgRows"></div>
+      <div class="modal-foot">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn sm" id="btnResetCfg">Khôi phục mặc định</button>
+          <button class="btn sm" id="btnExportCfg">Sao chép JSON cấu hình</button>
+          <button class="btn sm" id="btnImportCfg">Nhập JSON</button>
+        </div>
+        <button class="btn primary sm" id="btnSaveCfg">Lưu cấu hình</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const STORAGE_KEY = 'vinacore_cloud_portal_urls_v2';
+    const EDGE_URL_KEY = 'vinacore_edge_gateway_url_v1';
+
+    const DEFAULT_APPS = [
+      // 4 Keep-Warm 24/7 Flagships (1 app / 1 account)
+      { id: 'minidms', prefix: '/dms', name: 'MiniDMS', cat: 'auto', catLabel: 'Ô tô & Đại lý', hot: true, hotAcc: 'Acc #1', url: 'https://minidms-tk.onrender.com', healthPath: '/healthz', desc: 'Quản lý Bán hàng & Đại lý (189 phân hệ, 89/89 Báo cáo Rpt*, SOR/DC/Car-VIN/LXX/Thanh toán/Bảo lãnh).', login: 'admin@minidms.com / Admin@123' },
+      { id: 'minisso', prefix: '/sso', name: 'MiniSSO', cat: 'infra', catLabel: 'Hạ tầng & SSO', hot: true, hotAcc: 'Acc #2', url: 'https://minisso.onrender.com', healthPath: '/healthz', desc: 'Identity Provider OIDC/OAuth2 RS256 dùng chung (User, OAuth Client, License Check, giữ đăng nhập cho cả 35 app).', login: 'IdP Admin' },
+      { id: 'macroflowatlas', prefix: '/macro', name: 'MacroFlowAtlas', cat: 'macro', catLabel: 'Vĩ mô & Cá nhân', hot: true, hotAcc: 'Acc #3', url: 'https://macroflowatlas.onrender.com', healthPath: '/api/v1/health', desc: 'Bản đồ dòng chảy kinh tế thế giới (-3000 TCN → 2026 → Dự báo 2027–2036), 74 Sản phẩm, 103 vùng, quét World Bank 6h/lần.', login: 'Mở công khai' },
+      { id: 'minicontract', prefix: '/contract', name: 'MiniContract', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', hot: true, hotAcc: 'Acc #4', url: 'https://minicontract-512u.onrender.com', healthPath: '/healthz', desc: 'Hợp đồng điện tử QContract (Đa bên ký, Ký CKS/OTP/ESign, Tạo & Ký hàng loạt, 14 danh mục, 14 báo cáo CSV).', login: 'Chuyển tài khoản Sys_User' },
+
+      // Ô tô, Bán hàng, Xưởng & Phụ tùng
+      { id: 'minihtc', prefix: '/htc', name: 'MiniHTC', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minihtc.onrender.com', healthPath: '/healthz', desc: 'Hệ thống lõi HTC 7 phân hệ + Operations + 952 màn hình & 107 báo cáo (Bán hàng, Kho, Tài chính, Xưởng, BH).', login: 'SSO Token / ApiKey' },
+      { id: 'miniservice', prefix: '/service', name: 'MiniService', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://miniservice-hytf.onrender.com', healthPath: '/healthz', desc: 'Dịch vụ Xưởng sửa chữa (110 phân hệ, 52 báo cáo, RO đa dòng CV/PT tới FNS, Kho PT, Đặt hẹn, BCBH NPP).', login: 'Đăng nhập ĐL trên UI' },
+      { id: 'minimobile', prefix: '/mobile', name: 'MiniMobile', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minimobile-tk.onrender.com', healthPath: '/healthz', desc: 'Cổng Mobile/Tablet responsive (Đặt hẹn, ĐK Hội viên 39 cột, RO, Điểm thưởng, 14 HTCReport, Showroom 360).', login: 'SSO / Gateway' },
+      { id: 'minivehicle', prefix: '/vehicle', name: 'MiniVehicle', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minivehicle.onrender.com', healthPath: '/healthz', desc: 'Quản lý Hồ sơ Xe, Số khung VIN, Model, Phiên bản & Theo dõi vòng đời phương tiện.', login: 'SSO Token' },
+      { id: 'minibooking', prefix: '/booking', name: 'MiniBooking', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minibooking.onrender.com', healthPath: '/healthz', desc: 'Đặt lịch hẹn bảo dưỡng, sửa chữa & điều phối khoang xưởng trực tuyến tại đại lý.', login: 'SSO / Khách hàng' },
+      { id: 'minisales', prefix: '/sales', name: 'MiniSales', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minisales.onrender.com', healthPath: '/healthz', desc: 'Quản lý Hợp đồng bán xe, Cọc xe, Giao xe & Phê duyệt chính sách bán hàng đại lý.', login: 'SSO Token' },
+      { id: 'miniparts', prefix: '/parts', name: 'MiniParts', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://miniparts.onrender.com', healthPath: '/healthz', desc: 'Quản lý Danh mục Phụ tùng, Đặt hàng nhà cung cấp & Luân chuyển phụ tùng giữa các đại lý.', login: 'SSO Token' },
+      { id: 'minishowroom', prefix: '/showroom', name: 'MiniShowroom', cat: 'auto', catLabel: 'Ô tô & Đại lý', url: 'https://minishowroom.onrender.com', healthPath: '/healthz', desc: 'Trải nghiệm Showroom 360°, Đăng ký lái thử, Báo giá lăn bánh & Điều hướng bảo hiểm/tích điểm.', login: 'Mở công khai / SSO' },
+
+      // Kho, Sản phẩm & Chuỗi cung ứng
+      { id: 'miniwms', prefix: '/wms', name: 'MiniWMS', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://miniwms.onrender.com', healthPath: '/healthz', desc: 'Quản lý Kho đa dòng (Nhập/Xuất kiểm tồn live/Chuyển kho/Kiểm kê, Thẻ kho CSV, 21 danh mục, 25 báo cáo).', login: 'kien.nguyen@hyundai.vn' },
+      { id: 'ministamp', prefix: '/stamp', name: 'MiniStamp', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://ministamp.onrender.com', healthPath: '/healthz', desc: 'Tem chống giả InBrand & Bảo hành điện tử (Sinh lô QR, Nhập/Xuất gán QR, Đơn tem, Quét GPS, 19 báo cáo).', login: 'admin@lamthao.vn' },
+      { id: 'minipim', prefix: '/pim', name: 'MiniPIM', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://minipim.onrender.com', healthPath: '/healthz', desc: 'Quản trị Dữ liệu Sản phẩm (Mst_Product 4 tab, L2PRD, BOM đa dòng, Khách hàng, OrderPO, Import hàng loạt).', login: 'Multi-tenant Org' },
+      { id: 'minitrace', prefix: '/trace', name: 'MiniTrace', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://minitrace.onrender.com', healthPath: '/healthz', desc: 'Truy xuất nguồn gốc GS1/InBrand (Lô 8 chặng, Tồn Serial 45 cột, 9 luồng quét, Nhập/Xuất TP, Báo cáo XNT).', login: 'Multi-tenant Org' },
+      { id: 'miniorigin', prefix: '/origin', name: 'MiniOrigin', cat: 'supply', catLabel: 'Kho & Chuỗi cung ứng', url: 'https://miniorigin-huug.onrender.com', healthPath: '/healthz', desc: 'Chứng nhận xuất xứ nguồn gốc & Hồ sơ minh bạch chuỗi cung ứng theo tiêu chuẩn xuất khẩu.', login: 'SSO Token' },
+
+      // Hóa đơn, Hợp đồng, Thanh toán & Tài chính
+      { id: 'qinvoicelite', prefix: '/qinvoice', name: 'QinvoiceLite', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://qinvoicelite.onrender.com', healthPath: '/healthz', desc: 'Hóa đơn điện tử TT78 (Ký số XAdES-BES, 4 cổng CQT Hilo/EFY/CyberLotus/Mock, PDF, 04/SS, 209 phân hệ EQR).', login: 'Cấu hình CQT / Hilo / SSO' },
+      { id: 'minitvan', prefix: '/tvan', name: 'MiniTVAN', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://minitvan-tk.onrender.com', healthPath: '/healthz', desc: 'Cổng truyền nhận HĐĐT TVAN (NVAT/1VAT đa dòng, gửi TCT 202, QR/XML/PDF, Mst_NNT, CKS, 24 danh mục).', login: 'admin@dongdo.vn' },
+      { id: 'minipay', prefix: '/pay', name: 'MiniPay', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://minipay-mje6.onrender.com', healthPath: '/healthz', desc: 'Cổng Thanh toán điện tử, VietQR, Đối soát giao dịch thu hộ & Webhook trạng thái thanh toán.', login: 'SSO / ApiKey' },
+      { id: 'minipricing', prefix: '/pricing', name: 'MiniPricing', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://minipricing.onrender.com', healthPath: '/healthz', desc: 'Động cơ tính giá bán, Biểu giá theo đại lý/vùng miền, Chiết khấu bậc thang & Biên lợi nhuận.', login: 'SSO Token' },
+      { id: 'minisign', prefix: '/sign', name: 'MiniSign', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://minisign-9tjk.onrender.com', healthPath: '/healthz', desc: 'Dịch vụ Ký số tập trung RSA/XAdES/PDF/XML & Quản lý chứng thư số doanh nghiệp.', login: 'SSO / ApiKey' },
+      { id: 'minireconcile', prefix: '/reconcile', name: 'MiniReconcile', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://minireconcile.onrender.com', healthPath: '/healthz', desc: 'Đối soát công nợ tự động, Khớp lệnh sao kê ngân hàng & Đồng bộ ERP/Kế toán.', login: 'SSO Token' },
+      { id: 'miniinsurance', prefix: '/insurance', name: 'MiniInsurance', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://miniinsurance.onrender.com', healthPath: '/healthz', desc: 'Quản lý Hợp đồng Bảo hiểm vật chất xe, Giám định bồi thường & Liên kết gara.', login: 'SSO Token' },
+      { id: 'miniaccounting', prefix: '/accounting', name: 'MiniAccounting', cat: 'finance', catLabel: 'Hóa đơn & Tài chính', url: 'https://miniaccounting.onrender.com', healthPath: '/healthz', desc: 'Hạch toán bút toán bán hàng, Sổ cái kế toán & Đồng bộ chứng từ tự động từ DMS.', login: 'SSO Token' },
+
+      // CSKH, Loyalty & Khuyến mãi
+      { id: 'minicskh', prefix: '/cskh', name: 'MiniCSKH', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://minicskh-4pir.onrender.com', healthPath: '/healthz', desc: 'Chăm sóc khách hàng 360° (210 phân hệ, 35 báo cáo, eTicket V20 SLA, Tổng đài CTI, Chat & Video Call WebRTC).', login: 'ha@cskh.vn' },
+      { id: 'miniloyalty', prefix: '/loyalty', name: 'MiniLoyalty', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://miniloyalty-pj9w.onrender.com', healthPath: '/healthz', desc: 'Khách hàng thân thiết & Tích điểm (79 phân hệ, Hội viên 89 cột, CT Ưu đãi đa dòng, Quyết toán RO, CSV).', login: 'admin@htv.vn (SSO / Quản trị)' },
+      { id: 'minipromo', prefix: '/promo', name: 'MiniPromo', cat: 'crm', catLabel: 'CSKH & Loyalty', url: 'https://minipromo-zoq3.onrender.com', healthPath: '/healthz', desc: 'Quản lý Chiến dịch Khuyến mãi, Mã giảm giá Voucher & Đổi quà đa kênh.', login: 'SSO Token' },
+
+      // Hạ tầng, Phân quyền, Nhân sự & Nền tảng
+      { id: 'minigate', prefix: '/gate', name: 'MiniGate', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minigate-pasj.onrender.com', healthPath: '/healthz', desc: 'API Gateway & MobileGate Hub (Routes, API Keys, Fleet BI, Playground, Kho/InBrand/DMS/QContract/iGoss).', login: 'Multi-tenant / Bearer' },
+      { id: 'minirbac', prefix: '/rbac', name: 'MiniRBAC', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minirbac.onrender.com', healthPath: '/healthz', desc: 'Quản trị Phân quyền tập trung theo Vai trò (RBAC), Nhóm quyền, Menu & Chính sách truy cập.', login: 'SSO Admin' },
+      { id: 'minihr', prefix: '/hr', name: 'MiniHR', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minihr-kz1i.onrender.com', healthPath: '/healthz', desc: 'Quản trị Nhân sự, Hồ sơ nhân viên, Phòng ban, Chấm công & Sơ đồ tổ chức đa chi nhánh.', login: 'SSO Token' },
+      { id: 'minigeo', prefix: '/geo', name: 'MiniGeo', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://minigeo-fz3y.onrender.com', healthPath: '/healthz', desc: 'Danh mục Địa giới Hành chính Việt Nam 2025 (Tỉnh/Thành, Xã/Phường, Tọa độ & Bản đồ vùng phục vụ).', login: 'Mở công khai / SSO' },
+      { id: 'miniform', prefix: '/form', name: 'MiniForm', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://miniform.onrender.com', healthPath: '/healthz', desc: 'Trình tạo Biểu mẫu động (Dynamic Form Builder), Thu thập dữ liệu khảo sát & Quy trình duyệt.', login: 'SSO Token' },
+      { id: 'mininotify', prefix: '/notify', name: 'MiniNotify', cat: 'infra', catLabel: 'Hạ tầng & SSO', url: 'https://mininotify-yw4g.onrender.com', healthPath: '/healthz', desc: 'Trung tâm Thông báo đa kênh (Email, SMS, Zalo ZNS, Push Notification & Hàng đợi sự kiện).', login: 'SSO / ApiKey' },
+
+      // Vĩ mô & Tự động hóa Cá nhân
+      { id: 'personalopshub', prefix: '/ops', name: 'PersonalOpsHub', cat: 'macro', catLabel: 'Vĩ mô & Cá nhân', url: 'https://personalopshub.onrender.com', healthPath: '/healthz', desc: 'Trung tâm Tự động hóa Cá nhân: Quản lý Job (Part-time/Remote, Email KH, Quét Kinh tế, Webhook), 5 Workflow TMĐT & Lãi ròng SKU.', login: 'Mở công khai' }
+    ];
+
+    const CATEGORY_DEFS = [
+      { id: 'all', label: 'Tất cả' },
+      { id: 'hot', label: '24/7 Keep-Warm' },
+      { id: 'auto', label: 'Ô tô & Đại lý' },
+      { id: 'supply', label: 'Kho & Chuỗi cung ứng' },
+      { id: 'finance', label: 'Hóa đơn & Tài chính' },
+      { id: 'crm', label: 'CSKH & Loyalty' },
+      { id: 'infra', label: 'Hạ tầng & SSO' },
+      { id: 'macro', label: 'Vĩ mô & Cá nhân' }
+    ];
+
+    let activeCat = 'all';
+    let query = '';
+    const stateMap = {}; // id -> { status: 'idle'|'waking'|'ready'|'fail', ms?: number, note?: string }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function loadUrls() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch { return {}; }
+    }
+    function saveUrls(map) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    }
+    function getEdgeUrl() {
+      return (localStorage.getItem(EDGE_URL_KEY) || '').trim().replace(/\/+$/, '');
+    }
+    function setEdgeUrl(val) {
+      const clean = (val || '').trim().replace(/\/+$/, '');
+      if (clean) localStorage.setItem(EDGE_URL_KEY, clean);
+      else localStorage.removeItem(EDGE_URL_KEY);
+    }
+    function getApps() {
+      const overrides = loadUrls();
+      const edge = getEdgeUrl();
+      return DEFAULT_APPS.map(a => {
+        const directUrl = (overrides[a.id] || a.url).replace(/\/+$/, '');
+        const openUrl = edge ? `${edge}${a.prefix}` : directUrl;
+        return { ...a, url: directUrl, openUrl };
+      });
+    }
+
+    function showToast(text) {
+      const el = document.getElementById('toast');
+      el.textContent = text;
+      el.classList.add('show');
+      clearTimeout(window.__t);
+      window.__t = setTimeout(() => el.classList.remove('show'), 3400);
+    }
+
+    function updateKpis() {
+      const apps = getApps();
+      let ready = 0, waking = 0, hot = 0;
+      for (const a of apps) {
+        if (a.hot) hot++;
+        const s = stateMap[a.id]?.status || 'idle';
+        if (s === 'ready') ready++;
+        if (s === 'waking') waking++;
+      }
+      document.getElementById('kpiTotal').textContent = apps.length;
+      document.getElementById('kpiHot').textContent = hot;
+      document.getElementById('kpiReady').textContent = ready;
+      document.getElementById('kpiWaking').textContent = waking;
+    }
+
+    function statusHtml(id) {
+      const s = stateMap[id] || { status: 'idle' };
+      if (s.status === 'waking') return `<span class="status waking"><span class="dot"></span>Đang kiểm tra...</span>`;
+      if (s.status === 'ready') return `<span class="status ready"><span class="dot"></span>Sẵn sàng (${s.ms}ms)</span>`;
+      if (s.status === 'fail') return `<span class="status fail"><span class="dot"></span>${escapeHtml(s.note || 'Chưa phản hồi')}</span>`;
+      return `<span class="status idle"><span class="dot"></span>Chưa kiểm tra</span>`;
+    }
+
+    function renderTabs() {
+      const apps = getApps();
+      const box = document.getElementById('catTabs');
+      box.innerHTML = CATEGORY_DEFS.map(c => {
+        const count = c.id === 'all'
+          ? apps.length
+          : c.id === 'hot'
+            ? apps.filter(a => a.hot).length
+            : apps.filter(a => a.cat === c.id).length;
+        return `<button class="tab ${c.id === activeCat ? 'active' : ''}" data-cat="${escapeHtml(c.id)}">${escapeHtml(c.label)} (${count})</button>`;
+      }).join('');
+      box.querySelectorAll('.tab').forEach(btn => {
+        btn.onclick = () => { activeCat = btn.dataset.cat; renderTabs(); renderGrid(); };
+      });
+    }
+
+    function renderGrid() {
+      const q = query.trim().toLowerCase();
+      const apps = getApps().filter(a => {
+        if (activeCat === 'hot' && !a.hot) return false;
+        if (activeCat !== 'all' && activeCat !== 'hot' && a.cat !== activeCat) return false;
+        if (!q) return true;
+        return `${a.name} ${a.prefix} ${a.desc} ${a.url} ${a.catLabel}`.toLowerCase().includes(q);
+      });
+      const grid = document.getElementById('appGrid');
+      if (apps.length === 0) {
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:32px">Không tìm thấy ứng dụng phù hợp.</div>`;
+        updateKpis();
+        return;
+      }
+      grid.innerHTML = apps.map(a => `
+        <article class="card ${a.hot ? 'is-hot' : ''}" data-app="${escapeHtml(a.id)}">
+          <div class="card-top">
+            <div>
+              <div class="app-name">
+                ${escapeHtml(a.name)}
+                <span class="cat-tag">${escapeHtml(a.catLabel)}</span>
+                ${a.hot ? `<span class="warm-badge" title="Được Edge Cron giữ ấm 24/7 trên ${escapeHtml(a.hotAcc)}">🔥 24/7 Keep-Warm · ${escapeHtml(a.hotAcc)}</span>` : ''}
+              </div>
+            </div>
+            ${statusHtml(a.id)}
+          </div>
+          <div class="desc">${escapeHtml(a.desc)}</div>
+          <div class="url-line" title="${escapeHtml(a.openUrl)}">${escapeHtml(a.openUrl)}</div>
+          <div class="meta">
+            <span>Prefix: <code>${escapeHtml(a.prefix)}/*</code></span>
+            <span>TK mẫu: ${escapeHtml(a.login)}</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn sm" data-wake="${escapeHtml(a.id)}">Kiểm tra</button>
+            <a class="btn primary sm open" href="${escapeHtml(a.openUrl)}" target="_blank" rel="noopener">Mở App ↗</a>
+          </div>
+        </article>
+      `).join('');
+
+      grid.querySelectorAll('[data-wake]').forEach(btn => {
+        btn.onclick = () => wakeApp(btn.dataset.wake);
+      });
+      updateKpis();
+    }
+
+    async function wakeApp(id) {
+      const app = getApps().find(a => a.id === id);
+      if (!app) return;
+      stateMap[id] = { status: 'waking' };
+      renderGrid();
+      const started = performance.now();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 55000);
+      try {
+        const probePath = app.healthPath || '/healthz';
+        await fetch(`${app.url}${probePath}?t=${Date.now()}`, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+        const ms = Math.round(performance.now() - started);
+        stateMap[id] = { status: 'ready', ms };
+      } catch (e) {
+        stateMap[id] = { status: 'fail', note: e.name === 'AbortError' ? 'Timeout 55s' : 'Lỗi kết nối' };
+      } finally {
+        clearTimeout(timer);
+        renderGrid();
+      }
+    }
+
+    async function wakeAll() {
+      const apps = getApps();
+      showToast(`Đang kiểm tra trạng thái ${apps.length} dịch vụ...`);
+      await Promise.allSettled(apps.map(a => wakeApp(a.id)));
+      const ready = Object.values(stateMap).filter(x => x.status === 'ready').length;
+      showToast(`Hoàn tất kiểm tra: ${ready}/${apps.length} dịch vụ phản hồi.`);
+    }
+
+    async function checkEdgeStatus() {
+      const edge = getEdgeUrl();
+      if (!edge) {
+        showToast('Đang kiểm tra trực tiếp 4 app 24/7 Keep-Warm...');
+        const hotApps = getApps().filter(a => a.hot);
+        await Promise.allSettled(hotApps.map(a => wakeApp(a.id)));
+        return;
+      }
+      try {
+        const res = await fetch(`${edge}/edge/status`, { mode: 'cors', cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        for (const h of (data.hotApps || [])) {
+          const match = DEFAULT_APPS.find(a => a.prefix === `/${h.key}` || a.id.includes(h.key));
+          if (match) {
+            stateMap[match.id] = h.ok
+              ? { status: 'ready', ms: h.ms }
+              : { status: 'fail', note: `HTTP ${h.status || 'ERR'}` };
+          }
+        }
+        renderGrid();
+        showToast(`Edge Status OK (${data.latencyMs}ms) — QuotaSafe: ${data.quotaSafe ? 'Yes' : 'Check'}`);
+      } catch (e) {
+        showToast(`Không gọi được Edge /edge/status: ${e.message}`);
+      }
+    }
+
+    async function checkSso() {
+      const sso = getApps().find(a => a.id === 'minisso');
+      const kpi = document.getElementById('kpiSso');
+      const sub = document.getElementById('kpiSsoSub');
+      kpi.textContent = 'Đang kiểm tra...';
+      kpi.style.color = 'var(--warn)';
+      try {
+        const res = await fetch(`${sso.url}/.well-known/openid-configuration`, { mode: 'cors', cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const doc = await res.json();
+        kpi.textContent = 'OIDC + CORS OK';
+        kpi.style.color = 'var(--ok)';
+        sub.textContent = `Issuer: ${doc.issuer}`;
+        stateMap['minisso'] = { status: 'ready', ms: 1 };
+        renderGrid();
+        showToast('MiniSSO hoạt động tốt & đã bật CORS!');
+      } catch (e) {
+        kpi.textContent = 'Chưa mở CORS / Đang ngủ';
+        kpi.style.color = 'var(--err)';
+        sub.textContent = String(e.message || e);
+      }
+    }
+
+    function openCfg() {
+      const apps = getApps();
+      const edge = getEdgeUrl();
+      const box = document.getElementById('cfgRows');
+      box.innerHTML = `
+        <div class="url-row" style="padding-bottom:8px;border-bottom:1px solid var(--border)">
+          <label for="cfg_edge_url">Edge Worker URL</label>
+          <input id="cfg_edge_url" value="${escapeHtml(edge)}" placeholder="https://vinacore-edge-gateway.<user>.workers.dev (để trống = gọi trực tiếp)" />
+        </div>
+      ` + apps.map(a => `
+        <div class="url-row">
+          <label for="cfg_${escapeHtml(a.id)}">${escapeHtml(a.name)} (${escapeHtml(a.prefix)})</label>
+          <input id="cfg_${escapeHtml(a.id)}" data-id="${escapeHtml(a.id)}" value="${escapeHtml(a.url)}" placeholder="https://${escapeHtml(a.id)}.onrender.com" />
+        </div>
+      `).join('');
+      const modal = document.getElementById('cfgModal');
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeCfg() {
+      const modal = document.getElementById('cfgModal');
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+
+    document.getElementById('btnWakeAll').onclick = wakeAll;
+    document.getElementById('btnCheckSso').onclick = checkSso;
+    document.getElementById('btnCheckEdge').onclick = checkEdgeStatus;
+    document.getElementById('btnConfig').onclick = openCfg;
+    document.getElementById('btnCloseCfg').onclick = closeCfg;
+    document.getElementById('cfgModal').onclick = e => { if (e.target.id === 'cfgModal') closeCfg(); };
+    document.getElementById('searchBox').oninput = e => { query = e.target.value; renderGrid(); };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCfg(); });
+
+    document.getElementById('btnSaveCfg').onclick = () => {
+      const edgeInp = document.getElementById('cfg_edge_url');
+      if (edgeInp) setEdgeUrl(edgeInp.value);
+      const map = {};
+      document.querySelectorAll('#cfgRows input[data-id]').forEach(inp => {
+        const v = inp.value.trim().replace(/\/+$/, '');
+        if (v) map[inp.dataset.id] = v;
+      });
+      saveUrls(map);
+      closeCfg();
+      renderTabs();
+      renderGrid();
+      showToast('Đã lưu cấu hình Edge & URL dịch vụ!');
+    };
+
+    document.getElementById('btnResetCfg').onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(EDGE_URL_KEY);
+      openCfg();
+      renderTabs();
+      renderGrid();
+      showToast('Đã khôi phục URL mặc định.');
+    };
+
+    document.getElementById('btnExportCfg').onclick = async () => {
+      const map = { __edge: getEdgeUrl() };
+      getApps().forEach(a => map[a.id] = a.url);
+      const txt = JSON.stringify(map, null, 2);
+      try { await navigator.clipboard.writeText(txt); showToast('Đã copy JSON cấu hình vào clipboard.'); }
+      catch { prompt('Copy JSON cấu hình:', txt); }
+    };
+
+    document.getElementById('btnImportCfg').onclick = () => {
+      const txt = prompt('Dán JSON cấu hình URL (dạng {"minidms":"https://..."}):');
+      if (!txt) return;
+      try {
+        const parsed = JSON.parse(txt);
+        if (typeof parsed.__edge === 'string') setEdgeUrl(parsed.__edge);
+        delete parsed.__edge;
+        saveUrls(parsed);
+        openCfg();
+        renderTabs();
+        renderGrid();
+        showToast('Đã nhập cấu hình URL thành công!');
+      } catch {
+        showToast('JSON không hợp lệ.');
+      }
+    };
+
+    renderTabs();
+    renderGrid();
+  </script>
+</body>
+</html>

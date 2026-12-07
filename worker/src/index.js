@@ -1,0 +1,643 @@
+/**
+ * VinaCore Cloud — Cloudflare Edge Gateway & 4-Account 24/7 Keep-Warm Worker
+ *
+ * Layer 2 of the $0/month Cloudflare Edge Deployment Kit:
+ *   - 4-Account Safe Keep-Warm Cron (every 10m -> 720h/mo < 750h free quota per account)
+ *   - Live Status Endpoint: GET /edge/status (30s edge-cached JSON)
+ *   - Reverse Proxy for 35 VinaCore microservices (/sso/*, /dms/*, /cskh/*, ...)
+ *   - Transparent WebSocket pass-through for SignalR / WebRTC (/cskh/hubs/*)
+ *   - Stale-While-Revalidate Edge Cache for safe public GETs (never caches Authorization/Cookie)
+ *   - Branded VinaCore Cloud auto-retry HTML splash on 502/503/504 or >6s cold wake
+ */
+
+export const DEFAULT_KEEP_WARM_KEYS = ['dms', 'sso', 'macro', 'contract'];
+
+export const APP_REGISTRY = [
+  // 4 Default 24/7 Keep-Warm Flagships (1 app per Render account)
+  { key: 'dms', name: 'MiniDMS', prefix: '/dms', origin: 'https://minidms-tk.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'sso', name: 'MiniSSO', prefix: '/sso', origin: 'https://minisso.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'macro', name: 'MacroFlowAtlas', prefix: '/macro', origin: 'https://macroflowatlas.onrender.com', healthPath: '/api/v1/health', account: 'acc-3' },
+  { key: 'contract', name: 'MiniContract', prefix: '/contract', origin: 'https://minicontract-512u.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+
+  // Remaining 31 Live Services across 4 accounts
+  { key: 'cskh', name: 'MiniCSKH', prefix: '/cskh', origin: 'https://minicskh-4pir.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'loyalty', name: 'MiniLoyalty', prefix: '/loyalty', origin: 'https://miniloyalty-pj9w.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'pay', name: 'MiniPay', prefix: '/pay', origin: 'https://minipay-mje6.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'stamp', name: 'MiniStamp', prefix: '/stamp', origin: 'https://ministamp.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'trace', name: 'MiniTrace', prefix: '/trace', origin: 'https://minitrace.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'tvan', name: 'MiniTVAN', prefix: '/tvan', origin: 'https://minitvan-tk.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'qinvoice', name: 'QinvoiceLite', prefix: '/qinvoice', origin: 'https://qinvoicelite.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'wms', name: 'MiniWMS', prefix: '/wms', origin: 'https://miniwms.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'service', name: 'MiniService', prefix: '/service', origin: 'https://miniservice-hytf.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'mobile', name: 'MiniMobile', prefix: '/mobile', origin: 'https://minimobile-tk.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'htc', name: 'MiniHTC', prefix: '/htc', origin: 'https://minihtc.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'ops', name: 'PersonalOpsHub', prefix: '/ops', origin: 'https://personalopshub.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'pricing', name: 'MiniPricing', prefix: '/pricing', origin: 'https://minipricing.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'vehicle', name: 'MiniVehicle', prefix: '/vehicle', origin: 'https://minivehicle.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'booking', name: 'MiniBooking', prefix: '/booking', origin: 'https://minibooking.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'sales', name: 'MiniSales', prefix: '/sales', origin: 'https://minisales.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'parts', name: 'MiniParts', prefix: '/parts', origin: 'https://miniparts.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'rbac', name: 'MiniRBAC', prefix: '/rbac', origin: 'https://minirbac.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'hr', name: 'MiniHR', prefix: '/hr', origin: 'https://minihr-kz1i.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'geo', name: 'MiniGeo', prefix: '/geo', origin: 'https://minigeo-fz3y.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'form', name: 'MiniForm', prefix: '/form', origin: 'https://miniform.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'origin', name: 'MiniOrigin', prefix: '/origin', origin: 'https://miniorigin-huug.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'sign', name: 'MiniSign', prefix: '/sign', origin: 'https://minisign-9tjk.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'promo', name: 'MiniPromo', prefix: '/promo', origin: 'https://minipromo-zoq3.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'notify', name: 'MiniNotify', prefix: '/notify', origin: 'https://mininotify-yw4g.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'reconcile', name: 'MiniReconcile', prefix: '/reconcile', origin: 'https://minireconcile.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'insurance', name: 'MiniInsurance', prefix: '/insurance', origin: 'https://miniinsurance.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'pim', name: 'MiniPIM', prefix: '/pim', origin: 'https://minipim.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'gate', name: 'MiniGate', prefix: '/gate', origin: 'https://minigate-pasj.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'accounting', name: 'MiniAccounting', prefix: '/accounting', origin: 'https://miniaccounting.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'showroom', name: 'MiniShowroom', prefix: '/showroom', origin: 'https://minishowroom.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+];
+
+export const APP_BY_KEY = Object.fromEntries(APP_REGISTRY.map(app => [app.key, app]));
+
+const HOP_BY_HOP_HEADERS = [
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailers',
+  'transfer-encoding',
+  'upgrade',
+];
+
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function getOrigin(app, env) {
+  const envVarName = `${app.key.toUpperCase()}_ORIGIN`;
+  const override = env && typeof env[envVarName] === 'string' ? env[envVarName].trim() : '';
+  return (override || app.origin).replace(/\/+$/, '');
+}
+
+export function getKeepWarmConfig(env) {
+  const raw = env?.KEEP_WARM_KEYS ?? DEFAULT_KEEP_WARM_KEYS.join(',');
+  const parsedKeys = String(raw)
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  const uniqueKeys = [];
+  const warnings = [];
+  const unknownKeys = [];
+
+  for (const key of parsedKeys) {
+    if (!APP_BY_KEY[key]) {
+      unknownKeys.push(key);
+      continue;
+    }
+    if (!uniqueKeys.includes(key)) {
+      uniqueKeys.push(key);
+    }
+  }
+
+  if (unknownKeys.length > 0) {
+    warnings.push(`Unknown KEEP_WARM_KEYS ignored: ${unknownKeys.join(', ')}`);
+  }
+
+  let accountOverrides = {};
+  if (env?.KEEP_WARM_ACCOUNT_MAP) {
+    try {
+      accountOverrides = JSON.parse(env.KEEP_WARM_ACCOUNT_MAP);
+    } catch {
+      warnings.push('Invalid KEEP_WARM_ACCOUNT_MAP JSON ignored.');
+    }
+  }
+
+  const byAccount = new Map();
+  for (const key of uniqueKeys) {
+    const app = APP_BY_KEY[key];
+    const acct = accountOverrides[key] || app.account;
+    if (!byAccount.has(acct)) byAccount.set(acct, []);
+    byAccount.get(acct).push(key);
+  }
+
+  for (const [acct, appsOnAcct] of byAccount.entries()) {
+    if (appsOnAcct.length > 1) {
+      warnings.push(
+        `Account ${acct} has ${appsOnAcct.length} keep-warm apps (${appsOnAcct.join(', ')}). Exceeds 1-app-per-account 750h/mo safe quota!`
+      );
+    }
+  }
+
+  if (uniqueKeys.length > 4) {
+    warnings.push(
+      `${uniqueKeys.length} keep-warm apps configured across 4 free accounts; maximum 4 recommended to stay under 750h/mo per account.`
+    );
+  }
+
+  return {
+    keys: uniqueKeys,
+    apps: uniqueKeys.map(k => APP_BY_KEY[k]),
+    quotaSafe: warnings.length === 0 && uniqueKeys.length <= 4,
+    warnings,
+  };
+}
+
+export function isAllowedOrigin(origin, env) {
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const h = u.hostname.toLowerCase();
+    if (h === 'localhost' || h === '127.0.0.1') return true;
+    if (h.endsWith('.pages.dev') || h.endsWith('.workers.dev') || h.endsWith('.onrender.com')) return true;
+    if (env?.ALLOWED_ORIGINS) {
+      const custom = String(env.ALLOWED_ORIGINS)
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (custom.includes(origin.toLowerCase()) || custom.includes(h)) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function applyCorsAndSecurity(headers, request, env) {
+  const origin = request.headers.get('Origin');
+  if (origin && isAllowedOrigin(origin, env)) {
+    headers.set('Access-Control-Allow-Origin', origin);
+    headers.set('Access-Control-Allow-Credentials', 'true');
+    headers.append('Vary', 'Origin');
+  }
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  headers.set(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Api-Key, X-Tenant-Id, X-Correlation-Id, X-Requested-With'
+  );
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+}
+
+export function resolveRoute(pathname, env) {
+  if (pathname === '/' || pathname === '') {
+    const pagesOrigin = (env?.PAGES_ORIGIN || '').trim().replace(/\/+$/, '');
+    if (pagesOrigin) {
+      return { app: { key: 'pages', name: 'VinaCore Portal', prefix: '', healthPath: '/' }, origin: pagesOrigin, upstreamPath: '/index.html', stripPrefix: '' };
+    }
+    const sso = APP_BY_KEY.sso;
+    return { app: sso, origin: getOrigin(sso, env), upstreamPath: '/customer', stripPrefix: '' };
+  }
+
+  if (pathname === '/customer' || pathname === '/customer.html' || pathname === '/portal' || pathname === '/portal.html') {
+    const pagesOrigin = (env?.PAGES_ORIGIN || '').trim().replace(/\/+$/, '');
+    if (pagesOrigin) {
+      const mapped = pathname === '/customer' || pathname === '/customer.html' ? '/index.html' : '/portal.html';
+      return { app: { key: 'pages', name: 'VinaCore Portal', prefix: '', healthPath: '/' }, origin: pagesOrigin, upstreamPath: mapped, stripPrefix: '' };
+    }
+    const sso = APP_BY_KEY.sso;
+    return { app: sso, origin: getOrigin(sso, env), upstreamPath: pathname, stripPrefix: '' };
+  }
+
+  for (const app of APP_REGISTRY) {
+    if (pathname === app.prefix || pathname.startsWith(app.prefix + '/')) {
+      const rest = pathname.slice(app.prefix.length) || '/';
+      return {
+        app,
+        origin: getOrigin(app, env),
+        upstreamPath: rest,
+        stripPrefix: app.prefix,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function isPublicEdgeCacheable(request, upstreamPath) {
+  if (request.method !== 'GET') return false;
+  // Strictly never cache authenticated requests to prevent cross-user cache leaks
+  if (request.headers.has('Authorization') || request.headers.has('Cookie')) return false;
+
+  const url = new URL(request.url);
+  if (url.searchParams.has('nocache') || url.searchParams.has('fresh')) return false;
+
+  return (
+    /^\/api\/v1\/(mst-[a-z0-9\-/]+|geo\/[a-z0-9\-/]+|public\/[a-z0-9\-/]+|catalog\/[a-z0-9\-/]+|health)$/i.test(upstreamPath) ||
+    upstreamPath === '/healthz' ||
+    upstreamPath === '/.well-known/openid-configuration' ||
+    upstreamPath === '/.well-known/jwks.json' ||
+    /\.(css|js|mjs|svg|png|jpg|jpeg|webp|woff2?|ico)$/i.test(upstreamPath)
+  );
+}
+
+export function buildEdgeCacheKey(request, targetUrl) {
+  const tenant = request.headers.get('X-Tenant-Id') || 'public';
+  const cacheUrl = new URL(targetUrl.toString());
+  cacheUrl.searchParams.set('__cf_tenant', tenant);
+  return new Request(cacheUrl.toString(), { method: 'GET' });
+}
+
+export function stripUnsafeForwardHeaders(headers, isWebSocket = false) {
+  const clean = new Headers(headers);
+  clean.delete('cf-connecting-ip');
+  clean.delete('cf-ipcountry');
+  clean.delete('cf-ray');
+  clean.delete('cf-visitor');
+  for (const h of HOP_BY_HOP_HEADERS) {
+    if (isWebSocket && (h === 'connection' || h === 'upgrade')) continue;
+    clean.delete(h);
+  }
+  return clean;
+}
+
+export function sanitizeRedirectLocation(location, match, requestOrigin) {
+  if (!location) return null;
+  if (location.startsWith('/') && !location.startsWith('//')) {
+    return match.stripPrefix ? `${match.stripPrefix}${location}` : location;
+  }
+  try {
+    const parsed = new URL(location);
+    const reqUrl = new URL(requestOrigin);
+    if (parsed.origin === match.origin) {
+      const path = parsed.pathname + parsed.search + parsed.hash;
+      return match.stripPrefix ? `${match.stripPrefix}${path}` : path;
+    }
+    if (parsed.origin === reqUrl.origin) {
+      return location;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isHtmlNavigation(request, upstreamPath) {
+  if (request.method !== 'GET') return false;
+  if (/^\/(api|hubs)\b/i.test(upstreamPath)) return false;
+  const accept = (request.headers.get('Accept') || '').toLowerCase();
+  return accept.includes('text/html') || accept === '*/*' || accept === '';
+}
+
+export function renderWakeSplashHtml({ appName, prefix, healthPath, targetPath, reason }) {
+  const safeName = escapeHtml(appName || 'VinaCore Service');
+  const safeHealthEndpoint = escapeHtml(`${prefix || ''}${healthPath || '/healthz'}`);
+  const safeTargetPath = escapeHtml(targetPath || `${prefix || '/'}`);
+  const safeReason = escapeHtml(reason || 'Dịch vụ đang được khởi động lại');
+
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="refresh" content="5" />
+  <title>VinaCore Cloud — Đang khởi động ${safeName}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: radial-gradient(circle at top, #0f2942 0%, #0b1324 65%); color: #f8fafc;
+    }
+    .panel {
+      width: min(480px, 100%); background: rgba(30, 41, 59, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 18px;
+      padding: 28px 24px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    }
+    .logo {
+      width: 48px; height: 48px; margin: 0 auto 14px; border-radius: 14px;
+      background: linear-gradient(135deg, #2563eb, #10b981);
+      display: grid; place-items: center; font-weight: 800; font-size: 20px; color: #fff;
+    }
+    .spinner {
+      width: 34px; height: 34px; margin: 16px auto; border-radius: 50%;
+      border: 3px solid rgba(148, 163, 184, 0.25); border-top-color: #38bdf8;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    h1 { margin: 0 0 8px; font-size: 20px; font-weight: 700; }
+    p { margin: 0 0 12px; font-size: 14px; color: #cbd5e1; line-height: 1.55; }
+    .meta { font-size: 12px; color: #94a3b8; margin-top: 10px; }
+    .btn {
+      display: inline-block; margin-top: 14px; padding: 9px 16px; border-radius: 9px;
+      background: #2563eb; color: #fff; text-decoration: none; font-size: 13px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <div class="logo">V</div>
+    <h1>VinaCore Cloud đang đánh thức ${safeName}</h1>
+    <p>${safeReason}. Trang sẽ tự động chuyển vào ứng dụng ngay khi máy chủ sẵn sàng (thường mất 10–25 giây).</p>
+    <div class="spinner" aria-hidden="true"></div>
+    <div class="meta" id="wakeStatus">Đang kiểm tra kết nối tới ${safeHealthEndpoint}...</div>
+    <a class="btn" href="${safeTargetPath}">Thử tải lại ngay</a>
+  </main>
+  <script>
+    (function () {
+      var healthUrl = ${JSON.stringify(String(`${prefix || ''}${healthPath || '/healthz'}`)).replace(/</g, '\\u003c')};
+      var statusEl = document.getElementById('wakeStatus');
+      var attempts = 0;
+      function poll() {
+        attempts++;
+        fetch(healthUrl + '?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (res) {
+            if (res.ok) {
+              if (statusEl) statusEl.textContent = 'Máy chủ đã sẵn sàng! Đang mở ứng dụng...';
+              window.location.reload();
+            }
+          })
+          .catch(function () {})
+          .finally(function () {
+            if (attempts < 12) setTimeout(poll, 3000);
+          });
+      }
+      setTimeout(poll, 2000);
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export async function pingKeepWarmTargets(env, fetchImpl = fetch) {
+  const cfg = getKeepWarmConfig(env);
+  if (cfg.warnings.length > 0) {
+    for (const w of cfg.warnings) {
+      console.warn('[KeepWarm][QuotaWarning]', w);
+    }
+  }
+
+  const startedAll = Date.now();
+  const hotApps = await Promise.all(
+    cfg.apps.map(async app => {
+      const origin = getOrigin(app, env);
+      const target = `${origin}${app.healthPath}`;
+      const started = Date.now();
+      try {
+        const res = await fetchImpl(target, {
+          method: 'GET',
+          headers: { 'User-Agent': 'vinacore-edge-keepwarm/1.0' },
+          signal: AbortSignal.timeout(25000),
+        });
+        return {
+          key: app.key,
+          name: app.name,
+          account: app.account,
+          url: target,
+          ok: res.ok,
+          status: res.status,
+          ms: Date.now() - started,
+        };
+      } catch (err) {
+        return {
+          key: app.key,
+          name: app.name,
+          account: app.account,
+          url: target,
+          ok: false,
+          status: 0,
+          ms: Date.now() - started,
+          error: String(err?.message || err),
+        };
+      }
+    })
+  );
+
+  return {
+    ok: hotApps.every(x => x.ok),
+    service: 'vinacore-edge-gateway',
+    hotApps,
+    latencyMs: Date.now() - startedAll,
+    quotaSafe: cfg.quotaSafe,
+    warnings: cfg.warnings,
+    utc: new Date().toISOString(),
+  };
+}
+
+function getEdgeCache(env) {
+  if (env?.__CACHE) return env.__CACHE;
+  if (typeof caches !== 'undefined' && caches?.default) return caches.default;
+  return null;
+}
+
+function getFetchImpl(env) {
+  return typeof env?.__FETCH === 'function' ? env.__FETCH : fetch;
+}
+
+export default {
+  async fetch(request, env = {}, ctx = { waitUntil: () => {} }) {
+    const url = new URL(request.url);
+    const fetchImpl = getFetchImpl(env);
+    const edgeCache = getEdgeCache(env);
+
+    // 1. Instant Edge CORS Preflight
+    if (request.method === 'OPTIONS') {
+      const h = new Headers();
+      applyCorsAndSecurity(h, request, env);
+      h.set('Access-Control-Max-Age', '86400');
+      return new Response(null, { status: 204, headers: h });
+    }
+
+    // 2. Live Status Endpoint (30s Edge Cache)
+    if (url.pathname === '/edge/status' && request.method === 'GET') {
+      const statusCacheKey = new Request(`${url.origin}/edge/status`, { method: 'GET' });
+      if (edgeCache && !url.searchParams.has('fresh')) {
+        const cachedStatus = await edgeCache.match(statusCacheKey);
+        if (cachedStatus) {
+          const hitHeaders = new Headers(cachedStatus.headers);
+          applyCorsAndSecurity(hitHeaders, request, env);
+          hitHeaders.set('X-Edge-Cache', 'HIT');
+          return new Response(cachedStatus.body, { status: cachedStatus.status, headers: hitHeaders });
+        }
+      }
+
+      const payload = await pingKeepWarmTargets(env, fetchImpl);
+      payload.edgeColo = request.cf?.colo || 'local';
+      const statusTtl = Number(env?.STATUS_CACHE_TTL_SEC || 30);
+      const resHeaders = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': `public, max-age=${statusTtl}, s-maxage=${statusTtl}`,
+        'X-Edge-Cache': edgeCache ? 'MISS' : 'BYPASS',
+      });
+      applyCorsAndSecurity(resHeaders, request, env);
+
+      const response = new Response(JSON.stringify(payload), { status: 200, headers: resHeaders });
+      if (edgeCache && ctx?.waitUntil) {
+        ctx.waitUntil(edgeCache.put(statusCacheKey, response.clone()));
+      }
+      return response;
+    }
+
+    // 3. Prefix Route Resolution across 35 apps
+    const match = resolveRoute(url.pathname, env);
+    if (!match) {
+      const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
+      applyCorsAndSecurity(h, request, env);
+      return new Response(
+        JSON.stringify({
+          error: 'Unknown gateway route',
+          service: 'vinacore-edge-gateway',
+          availablePrefixes: APP_REGISTRY.map(a => a.prefix),
+        }),
+        { status: 404, headers: h }
+      );
+    }
+
+    const targetUrl = new URL(match.upstreamPath + url.search, match.origin);
+
+    // 4. Transparent WebSocket pass-through (SignalR Hubs / WebRTC signaling)
+    if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const wsHeaders = stripUnsafeForwardHeaders(request.headers, true);
+      wsHeaders.set('X-Forwarded-Host', url.host);
+      wsHeaders.set('X-Forwarded-Proto', 'https');
+      wsHeaders.set('X-Forwarded-Prefix', match.stripPrefix);
+      return fetchImpl(new Request(targetUrl.toString(), { method: request.method, headers: wsHeaders }));
+    }
+
+    // 5. Public GET Edge Cache (strictly skips Authorization or Cookie!)
+    const cacheable = Boolean(edgeCache) && isPublicEdgeCacheable(request, match.upstreamPath);
+    let cacheKey = null;
+    if (cacheable) {
+      cacheKey = buildEdgeCacheKey(request, targetUrl);
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        const hitHeaders = new Headers(cached.headers);
+        applyCorsAndSecurity(hitHeaders, request, env);
+        hitHeaders.set('X-Edge-Cache', 'HIT');
+        hitHeaders.set('X-Upstream-Service', match.origin);
+        return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+      }
+    }
+
+    // 6. Forward request with safe header stripping
+    const fwdHeaders = stripUnsafeForwardHeaders(request.headers, false);
+    fwdHeaders.set('X-Forwarded-Host', url.host);
+    fwdHeaders.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
+    fwdHeaders.set('X-Forwarded-Prefix', match.stripPrefix);
+
+    const upstreamReq = new Request(targetUrl.toString(), {
+      method: request.method,
+      headers: fwdHeaders,
+      body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+      redirect: 'manual',
+    });
+
+    const keepWarmCfg = getKeepWarmConfig(env);
+    const isKeepWarmApp = keepWarmCfg.keys.includes(match.app.key);
+    const htmlNav = isHtmlNavigation(request, match.upstreamPath);
+    const splashTimeoutMs = Number(env?.WAKE_SPLASH_TIMEOUT_MS || 6000);
+
+    let upstreamRes;
+    let wakeTimer;
+    try {
+      if (htmlNav && !isKeepWarmApp && splashTimeoutMs > 0) {
+        const timeoutPromise = new Promise((_, reject) => {
+          wakeTimer = setTimeout(() => reject(new Error('WAKE_TIMEOUT')), splashTimeoutMs);
+        });
+        upstreamRes = await Promise.race([fetchImpl(upstreamReq), timeoutPromise]);
+      } else {
+        upstreamRes = await fetchImpl(upstreamReq);
+      }
+    } catch (err) {
+      if (htmlNav) {
+        const splashHeaders = new Headers({
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Retry-After': '5',
+          'X-VinaCore-Splash': 'wake-timeout',
+        });
+        applyCorsAndSecurity(splashHeaders, request, env);
+        return new Response(
+          renderWakeSplashHtml({
+            appName: match.app.name,
+            prefix: match.stripPrefix,
+            healthPath: match.app.healthPath,
+            targetPath: url.pathname,
+            reason: err?.message === 'WAKE_TIMEOUT'
+              ? 'Máy chủ đang thức dậy (phản hồi chậm hơn 6 giây)'
+              : 'Kết nối tới máy chủ ứng dụng đang được thiết lập',
+          }),
+          { status: 503, headers: splashHeaders }
+        );
+      }
+
+      const errHeaders = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
+      applyCorsAndSecurity(errHeaders, request, env);
+      return new Response(
+        JSON.stringify({ error: 'Upstream unavailable', upstream: match.origin, detail: String(err?.message || err) }),
+        { status: 502, headers: errHeaders }
+      );
+    } finally {
+      if (wakeTimer) clearTimeout(wakeTimer);
+    }
+
+    // 7. Branded Auto-Wake Splash on 502/503/504 HTML navigation to non-kept-warm apps
+    if (htmlNav && !isKeepWarmApp && (upstreamRes.status === 502 || upstreamRes.status === 503 || upstreamRes.status === 504)) {
+      const splashHeaders = new Headers({
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': '5',
+        'X-VinaCore-Splash': `upstream-${upstreamRes.status}`,
+      });
+      applyCorsAndSecurity(splashHeaders, request, env);
+      return new Response(
+        renderWakeSplashHtml({
+          appName: match.app.name,
+          prefix: match.stripPrefix,
+          healthPath: match.app.healthPath,
+          targetPath: url.pathname,
+          reason: `Máy chủ phản hồi tạm thời (${upstreamRes.status}) trong lúc khởi động`,
+        }),
+        { status: 503, headers: splashHeaders }
+      );
+    }
+
+    // 8. Rewrite safe Location headers (block open redirects)
+    const resHeaders = new Headers(upstreamRes.headers);
+    const rawLoc = resHeaders.get('Location');
+    if (rawLoc) {
+      const safeLoc = sanitizeRedirectLocation(rawLoc, match, url.origin);
+      if (safeLoc) resHeaders.set('Location', safeLoc);
+      else resHeaders.delete('Location');
+    }
+
+    applyCorsAndSecurity(resHeaders, request, env);
+    resHeaders.set('X-Upstream-Service', match.origin);
+    resHeaders.set('X-Edge-Cache', cacheable ? 'MISS' : 'BYPASS');
+
+    // 9. Store safe public GET in Edge Cache with Stale-While-Revalidate
+    const hasSetCookie = resHeaders.has('Set-Cookie');
+    if (cacheable && cacheKey && upstreamRes.status === 200 && !hasSetCookie) {
+      const ttl = Number(env?.EDGE_CACHE_TTL_SEC || 120);
+      const swr = Number(env?.EDGE_CACHE_SWR_SEC || 600);
+      resHeaders.set('Cache-Control', `public, max-age=${ttl}, stale-while-revalidate=${swr}`);
+      const responseToCache = new Response(upstreamRes.body, { status: upstreamRes.status, headers: resHeaders });
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(edgeCache.put(cacheKey, responseToCache.clone()));
+      }
+      return responseToCache;
+    }
+
+    return new Response(upstreamRes.body, { status: upstreamRes.status, headers: resHeaders });
+  },
+
+  /**
+   * 4-Account Safe Keep-Warm Cron (every 10 minutes).
+   * Pings 1 flagship app per free account (720h/mo < 750h limit) without throwing on partial failure.
+   */
+  async scheduled(event, env = {}, ctx = { waitUntil: () => {} }) {
+    const fetchImpl = getFetchImpl(env);
+    const summary = await pingKeepWarmTargets(env, fetchImpl);
+    summary.cron = event?.cron || '*/10 * * * *';
+    console.log('[VinaCore][KeepWarm]', JSON.stringify(summary));
+
+    if (env?.STATUS_KV && ctx?.waitUntil) {
+      ctx.waitUntil(env.STATUS_KV.put('last_warm_summary', JSON.stringify(summary), { expirationTtl: 86400 }));
+    }
+    return summary;
+  },
+};

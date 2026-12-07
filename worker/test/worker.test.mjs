@@ -1,0 +1,284 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { APP_REGISTRY, getKeepWarmConfig, resolveRoute } from '../src/index.js';
+
+function createMockCache() {
+  const store = new Map();
+  return {
+    store,
+    async match(req) {
+      const key = typeof req === 'string' ? req : req.url;
+      const hit = store.get(key);
+      return hit ? hit.clone() : undefined;
+    },
+    async put(req, res) {
+      const key = typeof req === 'string' ? req : req.url;
+      store.set(key, res.clone());
+    },
+  };
+}
+
+function createCtx() {
+  const pending = [];
+  return {
+    pending,
+    waitUntil(p) {
+      pending.push(Promise.resolve(p));
+    },
+    async flush() {
+      await Promise.all(pending);
+    },
+  };
+}
+
+test('1. Prefix routing resolves all 35+ apps, strips unsafe headers, blocks open redirects & passes WebSockets', async () => {
+  assert.ok(APP_REGISTRY.length >= 33, `Expected >= 33 apps, got ${APP_REGISTRY.length}`);
+
+  for (const app of APP_REGISTRY) {
+    const resolved = resolveRoute(`${app.prefix}/api/v1/ping`, {});
+    assert.ok(resolved, `Missing route for ${app.prefix}`);
+    assert.equal(resolved.origin, app.origin);
+    assert.equal(resolved.upstreamPath, '/api/v1/ping');
+    assert.equal(resolved.stripPrefix, app.prefix);
+  }
+
+  // Verify header stripping, relative Location rewrite & external open-redirect blocking
+  let capturedReq = null;
+  const env = {
+    __FETCH: async req => {
+      capturedReq = req;
+      const mode = new URL(req.url).searchParams.get('mode');
+      if (mode === 'rel-redirect') {
+        return new Response(null, { status: 302, headers: { Location: '/login?next=1' } });
+      }
+      if (mode === 'open-redirect') {
+        return new Response(null, { status: 302, headers: { Location: 'https://evil.example.com/phish' } });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  };
+
+  const req = new Request('https://edge.vinacore.pages.dev/wms/api/v1/stock?mode=ok', {
+    method: 'GET',
+    headers: {
+      'CF-Connecting-IP': '1.2.3.4',
+      Connection: 'keep-alive',
+      'X-Custom': 'yes',
+    },
+  });
+  const res = await worker.fetch(req, env, createCtx());
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('X-Upstream-Service'), 'https://miniwms.onrender.com');
+  assert.equal(capturedReq.headers.get('cf-connecting-ip'), null);
+  assert.equal(capturedReq.headers.get('connection'), null);
+  assert.equal(capturedReq.headers.get('X-Forwarded-Prefix'), '/wms');
+  assert.equal(capturedReq.headers.get('X-Custom'), 'yes');
+
+  // Relative redirect rewritten under /wms
+  const relRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/wms/auth?mode=rel-redirect'),
+    env,
+    createCtx()
+  );
+  assert.equal(relRes.headers.get('Location'), '/wms/login?next=1');
+
+  // External redirect stripped to prevent open redirect
+  const evilRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/wms/auth?mode=open-redirect'),
+    env,
+    createCtx()
+  );
+  assert.equal(evilRes.headers.get('Location'), null);
+
+  // WebSocket pass-through for SignalR /cskh/hubs/chat
+  let wsTarget = null;
+  let wsUpgradeHeader = null;
+  const wsEnv = {
+    __FETCH: async req => {
+      wsTarget = req.url;
+      wsUpgradeHeader = req.headers.get('Upgrade');
+      return new Response('ws-passthrough-ok', { status: 200 });
+    },
+  };
+  const wsRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/cskh/hubs/chat', {
+      headers: { Upgrade: 'websocket', Connection: 'Upgrade' },
+    }),
+    wsEnv,
+    createCtx()
+  );
+  assert.equal(wsRes.status, 200);
+  assert.equal(wsTarget, 'https://minicskh-4pir.onrender.com/hubs/chat');
+  assert.equal(wsUpgradeHeader, 'websocket');
+});
+
+test('2. scheduled() Cron pings all 4 keep-warm targets cleanly, handles partial failures & warns on account collision', async () => {
+  const pingedUrls = [];
+  const env = {
+    KEEP_WARM_KEYS: 'dms,sso,macro,contract',
+    __FETCH: async url => {
+      pingedUrls.push(String(url));
+      if (String(url).includes('minicontract')) {
+        throw new Error('ECONNRESET');
+      }
+      if (String(url).includes('minidms')) {
+        return new Response('booting', { status: 503 });
+      }
+      return new Response('ok', { status: 200 });
+    },
+  };
+
+  const summary = await worker.scheduled({ cron: '*/10 * * * *' }, env, createCtx());
+  assert.equal(pingedUrls.length, 4);
+  assert.ok(pingedUrls.includes('https://minidms-tk.onrender.com/healthz'));
+  assert.ok(pingedUrls.includes('https://minisso.onrender.com/healthz'));
+  assert.ok(pingedUrls.includes('https://macroflowatlas.onrender.com/api/v1/health'));
+  assert.ok(pingedUrls.includes('https://minicontract-512u.onrender.com/healthz'));
+  assert.equal(summary.quotaSafe, true);
+  assert.equal(summary.hotApps.length, 4);
+  assert.equal(summary.hotApps.find(x => x.key === 'sso')?.ok, true);
+  assert.equal(summary.hotApps.find(x => x.key === 'contract')?.ok, false);
+
+  // Quota collision warning when >1 app on same Render account
+  const warnCfg = getKeepWarmConfig({ KEEP_WARM_KEYS: 'dms,htc,sso,macro' });
+  assert.equal(warnCfg.quotaSafe, false);
+  assert.ok(warnCfg.warnings.some(w => w.includes('acc-1')));
+});
+
+test('3. Edge cache caches safe public GETs and SKIPS requests with Authorization or Cookie', async () => {
+  const mockCache = createMockCache();
+  let upstreamCalls = 0;
+  const env = {
+    __CACHE: mockCache,
+    __FETCH: async () => {
+      upstreamCalls++;
+      return new Response(JSON.stringify({ items: [1, 2, 3], call: upstreamCalls }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  };
+
+  // Public GET -> MISS then HIT with Cache-Control public, max-age=120, stale-while-revalidate=600
+  const ctx1 = createCtx();
+  const r1 = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer'),
+    env,
+    ctx1
+  );
+  await ctx1.flush();
+  assert.equal(r1.headers.get('X-Edge-Cache'), 'MISS');
+  assert.equal(r1.headers.get('Cache-Control'), 'public, max-age=120, stale-while-revalidate=600');
+  assert.equal(upstreamCalls, 1);
+
+  const r2 = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer'),
+    env,
+    createCtx()
+  );
+  assert.equal(r2.headers.get('X-Edge-Cache'), 'HIT');
+  assert.equal(upstreamCalls, 1);
+
+  // Authenticated with Authorization -> BYPASS (never cached, never reads public cache)
+  const ctxAuth = createCtx();
+  const rAuth = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer', {
+      headers: { Authorization: 'Bearer secret-jwt-token' },
+    }),
+    env,
+    ctxAuth
+  );
+  await ctxAuth.flush();
+  assert.equal(rAuth.headers.get('X-Edge-Cache'), 'BYPASS');
+  assert.equal(upstreamCalls, 2);
+
+  // Authenticated with Cookie -> BYPASS
+  const ctxCookie = createCtx();
+  const rCookie = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/dms/api/v1/mst-dealer', {
+      headers: { Cookie: 'session_id=abc123' },
+    }),
+    env,
+    ctxCookie
+  );
+  await ctxCookie.flush();
+  assert.equal(rCookie.headers.get('X-Edge-Cache'), 'BYPASS');
+  assert.equal(upstreamCalls, 3);
+});
+
+test('4. GET /edge/status returns valid JSON with 4 hot apps & respects 30s edge cache', async () => {
+  const mockCache = createMockCache();
+  let probes = 0;
+  const env = {
+    __CACHE: mockCache,
+    __FETCH: async () => {
+      probes++;
+      return new Response('{"status":"healthy"}', { status: 200 });
+    },
+  };
+
+  const ctx = createCtx();
+  const res1 = await worker.fetch(new Request('https://edge.vinacore.pages.dev/edge/status'), env, ctx);
+  await ctx.flush();
+  assert.equal(res1.status, 200);
+  assert.equal(res1.headers.get('X-Edge-Cache'), 'MISS');
+  assert.equal(res1.headers.get('Cache-Control'), 'public, max-age=30, s-maxage=30');
+
+  const body = await res1.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.quotaSafe, true);
+  assert.equal(body.hotApps.length, 4);
+  assert.equal(typeof body.latencyMs, 'number');
+  assert.ok(Date.parse(body.utc) > 0);
+  assert.equal(probes, 4);
+
+  // Second request hits 30s edge cache without re-pinging upstreams
+  const res2 = await worker.fetch(new Request('https://edge.vinacore.pages.dev/edge/status'), env, createCtx());
+  assert.equal(res2.headers.get('X-Edge-Cache'), 'HIT');
+  assert.equal(probes, 4);
+});
+
+test('5. Slow (>timeout) or 502 HTML navigation renders branded auto-wake splash with ZERO XSS', async () => {
+  // Case A: Upstream returns 502 for non-kept-warm HTML navigation
+  const env502 = {
+    __FETCH: async () => new Response('Bad Gateway', { status: 502 }),
+  };
+  const xssPath = '/wms/%3Cscript%3Ealert(1)%3C/script%3E?q=%22%3E%3Cimg%20src=x%20onerror=alert(1)%3E';
+  const res502 = await worker.fetch(
+    new Request(`https://edge.vinacore.pages.dev${xssPath}`, {
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+    }),
+    env502,
+    createCtx()
+  );
+  assert.equal(res502.status, 503);
+  const html502 = await res502.text();
+  assert.ok(html502.includes('VinaCore Cloud'));
+  assert.ok(html502.includes('<meta http-equiv="refresh" content="5" />'));
+  assert.ok(html502.includes('/wms/healthz'));
+  assert.ok(!html502.includes('<script>alert(1)</script>'));
+  assert.ok(!html502.includes('<img src=x'));
+
+  // Case B: Slow cold-start > timeout triggers branded auto-wake splash
+  let slowTimer;
+  const envSlow = {
+    WAKE_SPLASH_TIMEOUT_MS: '25',
+    __FETCH: () =>
+      new Promise(resolve => {
+        slowTimer = setTimeout(() => resolve(new Response('late', { status: 200 })), 200);
+      }),
+  };
+  const resSlow = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/cskh/Portal', {
+      headers: { Accept: 'text/html' },
+    }),
+    envSlow,
+    createCtx()
+  );
+  clearTimeout(slowTimer);
+  assert.equal(resSlow.status, 503);
+  assert.equal(resSlow.headers.get('X-VinaCore-Splash'), 'wake-timeout');
+  const htmlSlow = await resSlow.text();
+  assert.ok(htmlSlow.includes('MiniCSKH'));
+  assert.ok(htmlSlow.includes('/cskh/healthz'));
+});
