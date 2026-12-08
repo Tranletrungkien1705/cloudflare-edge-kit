@@ -613,6 +613,103 @@ export default {
       });
     }
 
+    // 2.6 Central VinaCore Gemini AI Gateway (GEMINI_API_KEY lives strictly in Cloudflare Secret Vault)
+    if (url.pathname === '/edge/ai/chat' && request.method === 'POST') {
+      const aiHeaders = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Pragma: 'no-cache',
+      });
+      applyCorsAndSecurity(aiHeaders, request, env);
+
+      const sysCode = (request.headers.get('X-Vina-System') || '').trim();
+      const validSystem = /^(Mini[A-Za-z0-9]{2,24}|DropshipOpsVN|PersonalOpsHub|MacroFlowAtlas|QinvoiceLite)$/.test(sysCode);
+      if (!validSystem) {
+        return new Response(JSON.stringify({ error: 'INVALID_SYSTEM', message: 'Missing or invalid X-Vina-System header.' }), {
+          status: 403,
+          headers: aiHeaders,
+        });
+      }
+
+      const apiKey = typeof env?.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
+      if (!apiKey) {
+        return new Response(JSON.stringify({ error: 'AI_KEY_NOT_CONFIGURED' }), {
+          status: 503,
+          headers: aiHeaders,
+        });
+      }
+
+      let rawBody = '';
+      try {
+        rawBody = await request.text();
+      } catch {
+        return new Response(JSON.stringify({ error: 'INVALID_BODY' }), { status: 400, headers: aiHeaders });
+      }
+      if (!rawBody || rawBody.length > 65536) {
+        return new Response(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }), { status: 413, headers: aiHeaders });
+      }
+
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBody);
+      } catch {
+        return new Response(JSON.stringify({ error: 'INVALID_JSON' }), { status: 400, headers: aiHeaders });
+      }
+
+      // Whitelist only standard Gemini generateContent payload fields
+      const safePayload = {};
+      if (parsed.systemInstruction) safePayload.systemInstruction = parsed.systemInstruction;
+      if (Array.isArray(parsed.contents)) safePayload.contents = parsed.contents.slice(-12);
+      if (Array.isArray(parsed.tools) && parsed.tools.length > 0) safePayload.tools = parsed.tools;
+      safePayload.generationConfig = {
+        temperature: typeof parsed.generationConfig?.temperature === 'number'
+          ? Math.min(1.0, Math.max(0.0, parsed.generationConfig.temperature))
+          : 0.35,
+        maxOutputTokens: Math.min(2048, Number(parsed.generationConfig?.maxOutputTokens) || 1024),
+      };
+
+      const requestedModel = typeof parsed.model === 'string' && /^[a-z0-9.-]{4,48}$/i.test(parsed.model)
+        ? parsed.model
+        : null;
+      const cascade = [
+        ...(requestedModel ? [requestedModel] : []),
+        'gemini-3.5-flash',
+        'gemini-3-flash-preview',
+        'gemini-flash-latest',
+        'gemini-3.1-flash-lite',
+      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+
+      const safeBodyStr = JSON.stringify(safePayload);
+      let lastStatus = 503;
+      for (const model of cascade) {
+        try {
+          const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const upstreamResp = await fetch(upstreamUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: safeBodyStr,
+          });
+          lastStatus = upstreamResp.status;
+          if (upstreamResp.ok) {
+            const upstreamText = await upstreamResp.text();
+            aiHeaders.set('X-Vina-Ai-Model', model);
+            aiHeaders.set('X-Vina-System', sysCode);
+            return new Response(upstreamText, { status: 200, headers: aiHeaders });
+          }
+          if (upstreamResp.status !== 429 && upstreamResp.status !== 503 && upstreamResp.status !== 504 && upstreamResp.status !== 404) {
+            break;
+          }
+        } catch {
+          lastStatus = 502;
+        }
+      }
+
+      return new Response(JSON.stringify({ error: 'UPSTREAM_AI_UNAVAILABLE', upstreamStatus: lastStatus }), {
+        status: 503,
+        headers: aiHeaders,
+      });
+    }
+
     // 3. Prefix Route Resolution across 39 apps
     const match = resolveRoute(url.pathname, env);
     if (!match) {
