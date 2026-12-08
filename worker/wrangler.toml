@@ -15,6 +15,16 @@ EDGE_CACHE_TTL_SEC = "120"
 EDGE_CACHE_SWR_SEC = "600"
 STATUS_CACHE_TTL_SEC = "30"
 ALLOWED_ORIGINS = "https://vinacore-portal.pages.dev"
+# Dat "1" neu muon bat buoc ma hoa Edge Key-K tren tat ca /api/* (tru /healthz va /edge/*)
+REQUIRE_ENCRYPTED_PAYLOAD = "0"
+
+# ==============================================================================
+# BAO MAT CLOUDFLARE EDGE KEY-K (KHONG BAO GIO GHI SECRET VAO FILE NAY!)
+# Dat Master Key K bang Cloudflare Worker Secret (ma hoa AES-256-GCM + HKDF-SHA256):
+#   cd worker
+#   npx wrangler secret put EDGE_PAYLOAD_KEY_K
+# (Goi y tao khoa 256-bit chuan: openssl rand -base64 32)
+# ==============================================================================
 
 # Tuy chon ghi de origin cho bat ky app nao:
 # DMS_ORIGIN = "https://minidms-tk.onrender.com"

@@ -5,8 +5,8 @@
   "type": "module",
   "description": "VinaCore Cloud Cloudflare Worker Edge Gateway & 4-Account 24/7 Keep-Warm Cron",
   "scripts": {
-    "check": "node --check src/index.js",
-    "test": "node --test test/worker.test.mjs",
+    "check": "node --check src/index.js && node --check src/edgeCrypto.js",
+    "test": "node --test test/worker.test.mjs test/edgeCrypto.test.mjs",
     "deploy": "npx wrangler deploy"
   },
   "engines": {

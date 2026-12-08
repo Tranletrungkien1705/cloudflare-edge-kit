@@ -4,11 +4,18 @@
  * Layer 2 of the $0/month Cloudflare Edge Deployment Kit:
  *   - 4-Account Safe Keep-Warm Cron (every 10m -> 720h/mo < 750h free quota per account)
  *   - Live Status Endpoint: GET /edge/status (30s edge-cached JSON)
- *   - Reverse Proxy for 35 VinaCore microservices (/sso/*, /dms/*, /cskh/*, ...)
+ *   - Edge Key-K Handshake & AEAD AES-256-GCM Envelope: POST /edge/handshake + /api/*
+ *   - Reverse Proxy for 39 VinaCore microservices (/sso/*, /dms/*, /cskh/*, ...)
  *   - Transparent WebSocket pass-through for SignalR / WebRTC (/cskh/hubs/*)
  *   - Stale-While-Revalidate Edge Cache for safe public GETs (never caches Authorization/Cookie)
  *   - Branded VinaCore Cloud auto-retry HTML splash on 502/503/504 or >6s cold wake
  */
+
+import {
+  createEdgeHandshake,
+  encryptEdgeJsonResponse,
+  verifyAndDecryptEdgeRequest,
+} from './edgeCrypto.js';
 
 export const DEFAULT_KEEP_WARM_KEYS = ['dms', 'sso', 'macro', 'contract'];
 
@@ -19,7 +26,7 @@ export const APP_REGISTRY = [
   { key: 'macro', name: 'MacroFlowAtlas', prefix: '/macro', origin: 'https://macroflowatlas.onrender.com', healthPath: '/api/v1/health', account: 'acc-3' },
   { key: 'contract', name: 'MiniContract', prefix: '/contract', origin: 'https://minicontract-512u.onrender.com', healthPath: '/healthz', account: 'acc-4' },
 
-  // Remaining 31 Live Services across 4 accounts
+  // Remaining 35 Live Services across 4 accounts (39 total)
   { key: 'cskh', name: 'MiniCSKH', prefix: '/cskh', origin: 'https://minicskh-4pir.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'loyalty', name: 'MiniLoyalty', prefix: '/loyalty', origin: 'https://miniloyalty-pj9w.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'pay', name: 'MiniPay', prefix: '/pay', origin: 'https://minipay-mje6.onrender.com', healthPath: '/healthz', account: 'acc-4' },
@@ -44,13 +51,17 @@ export const APP_REGISTRY = [
   { key: 'origin', name: 'MiniOrigin', prefix: '/origin', origin: 'https://miniorigin-huug.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'sign', name: 'MiniSign', prefix: '/sign', origin: 'https://minisign-9tjk.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'promo', name: 'MiniPromo', prefix: '/promo', origin: 'https://minipromo-zoq3.onrender.com', healthPath: '/healthz', account: 'acc-3' },
-  { key: 'notify', name: 'MiniNotify', prefix: '/notify', origin: 'https://mininotify-yw4g.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'notify', name: 'MiniNotify', prefix: '/notify', origin: 'https://mininotify-take.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'reconcile', name: 'MiniReconcile', prefix: '/reconcile', origin: 'https://minireconcile.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'insurance', name: 'MiniInsurance', prefix: '/insurance', origin: 'https://miniinsurance.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'pim', name: 'MiniPIM', prefix: '/pim', origin: 'https://minipim.onrender.com', healthPath: '/healthz', account: 'acc-1' },
   { key: 'gate', name: 'MiniGate', prefix: '/gate', origin: 'https://minigate-pasj.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'accounting', name: 'MiniAccounting', prefix: '/accounting', origin: 'https://miniaccounting.onrender.com', healthPath: '/healthz', account: 'acc-1' },
   { key: 'showroom', name: 'MiniShowroom', prefix: '/showroom', origin: 'https://minishowroom.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'dropship', name: 'DropshipOpsVN', prefix: '/dropship', origin: 'https://dropshipopsvn.onrender.com', healthPath: '/healthz', account: 'acc-4', publicIsolated: true },
+  { key: 'veloca', name: 'MiniVeloca', prefix: '/veloca', origin: 'https://miniveloca.onrender.com', healthPath: '/healthz', account: 'acc-4' },
+  { key: 'hcc', name: 'MiniHCC', prefix: '/hcc', origin: 'https://minihcc.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'devhub', name: 'MiniDevHub', prefix: '/devhub', origin: 'https://minidevhub.onrender.com', healthPath: '/healthz', account: 'acc-3' },
 ];
 
 export const APP_BY_KEY = Object.fromEntries(APP_REGISTRY.map(app => [app.key, app]));
@@ -156,7 +167,17 @@ export const DEFAULT_ALLOWED_ORIGINS = new Set([
   'https://vinacore-portal.pages.dev',
 ]);
 
+function hasOriginOverrides(env) {
+  if (!env) return false;
+  if (env.PAGES_ORIGIN || env.ALLOWED_ORIGINS) return true;
+  for (const key in env) {
+    if (key.endsWith('_ORIGIN') && env[key]) return true;
+  }
+  return false;
+}
+
 function parseAllowedOrigins(env) {
+  if (!hasOriginOverrides(env)) return DEFAULT_ALLOWED_ORIGINS;
   const allowed = new Set(DEFAULT_ALLOWED_ORIGINS);
   if (env?.PAGES_ORIGIN) {
     try {
@@ -212,8 +233,9 @@ export function applyCorsAndSecurity(headers, request, env) {
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   headers.set(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Api-Key, X-Tenant-Id, X-Correlation-Id, X-Requested-With'
+    'Content-Type, Authorization, X-Api-Key, X-Tenant-Id, X-Correlation-Id, X-Requested-With, X-Vina-Payload-Enc, X-Vina-Sid, X-Vina-Epoch, X-Vina-Sig, X-Vina-Nonce'
   );
+  headers.set('Access-Control-Expose-Headers', 'X-Vina-Payload-Enc, X-Edge-Cache, X-Upstream-Service');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -271,7 +293,8 @@ export function isPublicEdgeCacheable(request, upstreamPath) {
   if (
     request.headers.has('Authorization') ||
     request.headers.has('Cookie') ||
-    request.headers.has('X-Api-Key')
+    request.headers.has('X-Api-Key') ||
+    request.headers.has('X-Vina-Payload-Enc')
   ) {
     return false;
   }
@@ -301,6 +324,12 @@ export function stripUnsafeForwardHeaders(headers, isWebSocket = false) {
   clean.delete('cf-ipcountry');
   clean.delete('cf-ray');
   clean.delete('cf-visitor');
+  clean.delete('x-vina-edge-verified');
+  clean.delete('x-vina-payload-enc');
+  clean.delete('x-vina-sig');
+  clean.delete('x-vina-nonce');
+  clean.delete('x-vina-sid');
+  clean.delete('x-vina-epoch');
   for (const h of HOP_BY_HOP_HEADERS) {
     if (isWebSocket && (h === 'connection' || h === 'upgrade')) continue;
     clean.delete(h);
@@ -548,7 +577,43 @@ export default {
       return new Response(cacheResponse.body, { status: 200, headers: clientHeaders });
     }
 
-    // 3. Prefix Route Resolution across 35 apps
+    // 2.5 Ephemeral Key Handshake for Edge Key-K Payload Encryption (HKDF-SHA256 + HMAC-SHA256)
+    if (url.pathname === '/edge/handshake' && request.method === 'POST') {
+      const origin = request.headers.get('Origin');
+      if (!origin || !isAllowedOrigin(origin, env)) {
+        const denyHeaders = new Headers({
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        applyCorsAndSecurity(denyHeaders, request, env);
+        return new Response(
+          JSON.stringify({ error: 'ORIGIN_NOT_ALLOWED', message: 'Handshake origin is not allowlisted.' }),
+          { status: 403, headers: denyHeaders }
+        );
+      }
+
+      const handshake = await createEdgeHandshake(origin.trim(), env);
+      const hHeaders = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Pragma: 'no-cache',
+      });
+      applyCorsAndSecurity(hHeaders, request, env);
+
+      if (!handshake.ok) {
+        return new Response(JSON.stringify({ error: handshake.error }), {
+          status: handshake.status,
+          headers: hHeaders,
+        });
+      }
+
+      return new Response(JSON.stringify(handshake.body), {
+        status: 200,
+        headers: hHeaders,
+      });
+    }
+
+    // 3. Prefix Route Resolution across 39 apps
     const match = resolveRoute(url.pathname, env);
     if (!match) {
       const h = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
@@ -615,6 +680,43 @@ export default {
       }
     }
 
+    // 5.5 Edge Key-K AEAD AES-256-GCM Request Decryption & Strict Enforcement on /api/*
+    const isApiRoute = match.upstreamPath === '/api' || match.upstreamPath.startsWith('/api/');
+    const hasEncHeader = request.headers.has('X-Vina-Payload-Enc');
+    const isExemptHealthOrEdge = match.upstreamPath === '/healthz' || url.pathname.startsWith('/edge/');
+
+    if (isApiRoute && !isExemptHealthOrEdge && env?.REQUIRE_ENCRYPTED_PAYLOAD === '1' && !hasEncHeader) {
+      const blockHeaders = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      applyCorsAndSecurity(blockHeaders, request, env);
+      return new Response(
+        JSON.stringify({
+          error: 'EDGE_PAYLOAD_REQUIRED',
+          message: 'Encrypted Edge Key-K payload (X-Vina-Payload-Enc: v1) is required.',
+        }),
+        { status: 403, headers: blockHeaders }
+      );
+    }
+
+    let edgeSession = null;
+    if (hasEncHeader && (isApiRoute || request.headers.get('X-Vina-Payload-Enc') !== null)) {
+      const decrypted = await verifyAndDecryptEdgeRequest(request, match.upstreamPath, url, env, isAllowedOrigin);
+      if (!decrypted.ok) {
+        const errHeaders = new Headers({
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        applyCorsAndSecurity(errHeaders, request, env);
+        return new Response(JSON.stringify({ error: decrypted.error }), {
+          status: decrypted.status,
+          headers: errHeaders,
+        });
+      }
+      edgeSession = decrypted;
+    }
+
     // 6. Forward request with safe header stripping
     if (targetUrl.origin !== expectedOrigin) {
       return makeInvalidUpstreamResponse();
@@ -624,12 +726,30 @@ export default {
     fwdHeaders.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
     fwdHeaders.set('X-Forwarded-Prefix', match.stripPrefix);
 
-    const upstreamReq = new Request(targetUrl.toString(), {
+    let forwardBody = request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body;
+    if (edgeSession) {
+      fwdHeaders.set('X-Vina-Edge-Verified', edgeSession.edgeVerifiedHeader);
+      fwdHeaders.set('X-Vina-Sid', edgeSession.sid);
+      fwdHeaders.set('X-Vina-Epoch', String(edgeSession.epoch));
+      if (edgeSession.decryptedBody !== undefined) {
+        forwardBody = edgeSession.decryptedBody;
+        fwdHeaders.delete('content-length');
+        if (!fwdHeaders.has('content-type')) {
+          fwdHeaders.set('content-type', 'application/json; charset=utf-8');
+        }
+      }
+    }
+
+    const reqInit = {
       method: request.method,
       headers: fwdHeaders,
-      body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
       redirect: 'manual',
-    });
+    };
+    if (forwardBody !== undefined) {
+      reqInit.body = forwardBody;
+      reqInit.duplex = 'half';
+    }
+    const upstreamReq = new Request(targetUrl.toString(), reqInit);
 
     const keepWarmCfg = getKeepWarmConfig(env);
     const isKeepWarmApp = keepWarmCfg.keys.includes(match.app.key);
@@ -708,6 +828,22 @@ export default {
       const safeLoc = sanitizeRedirectLocation(rawLoc, match, url.origin);
       if (safeLoc) resHeaders.set('Location', safeLoc);
       else resHeaders.delete('Location');
+    }
+
+    // 8.5 AEAD AES-256-GCM Encrypt JSON Response back to Browser when Edge Key-K envelope was used
+    if (edgeSession) {
+      const encResp = await encryptEdgeJsonResponse(upstreamRes, edgeSession);
+      applyCorsAndSecurity(resHeaders, request, env);
+      resHeaders.set('X-Upstream-Service', match.origin);
+      resHeaders.set('X-Edge-Cache', 'BYPASS');
+      resHeaders.set('Cache-Control', 'no-store');
+      if (encResp.encrypted) {
+        resHeaders.delete('content-length');
+        resHeaders.set('Content-Type', 'application/json; charset=utf-8');
+        resHeaders.set('X-Vina-Payload-Enc', 'v1');
+        return new Response(encResp.bodyJson, { status: upstreamRes.status, headers: resHeaders });
+      }
+      return new Response(encResp.rawBytes, { status: upstreamRes.status, headers: resHeaders });
     }
 
     // 9. Store safe public GET in Edge Cache BEFORE applying per-request CORS headers

@@ -23,8 +23,10 @@ if (-not $SkipTests) {
   Push-Location $Root
   try {
     node --check "worker\src\index.js"
-    if ($LASTEXITCODE -ne 0) { throw "node --check that bai" }
-    node --test "worker\test\worker.test.mjs"
+    if ($LASTEXITCODE -ne 0) { throw "node --check index.js that bai" }
+    node --check "worker\src\edgeCrypto.js"
+    if ($LASTEXITCODE -ne 0) { throw "node --check edgeCrypto.js that bai" }
+    node --test "worker\test\worker.test.mjs" "worker\test\edgeCrypto.test.mjs"
     if ($LASTEXITCODE -ne 0) { throw "Unit test Worker that bai" }
   } finally {
     Pop-Location
@@ -87,3 +89,8 @@ if ($workerUrl) {
   Write-Host "Worker Edge Gateway             : Da deploy (xem URL *.workers.dev trong log Wrangler phia tren)" -ForegroundColor Cyan
 }
 Write-Host "Cron Keep-Warm (*/10 * * * *)   : dms (Acc #1), sso (Acc #2), macro (Acc #3), contract (Acc #4)" -ForegroundColor DarkGray
+Write-Host ""
+Write-Host "=== CAI DAT EDGE KEY-K SECRET (CHAY 1 LAN TREN WORKER) ===" -ForegroundColor Yellow
+Write-Host "  cd worker" -ForegroundColor White
+Write-Host "  npx wrangler secret put EDGE_PAYLOAD_KEY_K" -ForegroundColor White
+Write-Host "  # Dan chuoi base64 32-byte ngau nhien (khong bao gio luu Key K vao client JS hay git!)" -ForegroundColor DarkGray
