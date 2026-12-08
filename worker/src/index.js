@@ -681,6 +681,7 @@ export default {
 
       const safeBodyStr = JSON.stringify(safePayload);
       let lastStatus = 503;
+      let lastReason = '';
       for (const model of cascade) {
         try {
           const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -696,6 +697,10 @@ export default {
             aiHeaders.set('X-Vina-System', sysCode);
             return new Response(upstreamText, { status: 200, headers: aiHeaders });
           }
+          try {
+            const errJson = await upstreamResp.json();
+            lastReason = String(errJson?.error?.message || '').slice(0, 140);
+          } catch {}
           if (upstreamResp.status !== 429 && upstreamResp.status !== 503 && upstreamResp.status !== 504 && upstreamResp.status !== 404) {
             break;
           }
@@ -704,7 +709,7 @@ export default {
         }
       }
 
-      return new Response(JSON.stringify({ error: 'UPSTREAM_AI_UNAVAILABLE', upstreamStatus: lastStatus }), {
+      return new Response(JSON.stringify({ error: 'UPSTREAM_AI_UNAVAILABLE', upstreamStatus: lastStatus, reason: lastReason, colo: request.cf?.colo || '' }), {
         status: 503,
         headers: aiHeaders,
       });
