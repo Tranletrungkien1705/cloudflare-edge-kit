@@ -671,14 +671,12 @@ export default {
       const requestedModel = typeof parsed.model === 'string' && /^[a-z0-9.-]{4,48}$/i.test(parsed.model)
         ? parsed.model
         : null;
-      // Fast-first cascade: gemini-3-flash-preview (2.5s) leads ahead of slower models, each capped at 5.5s
+      // Fast-first cascade: 3 fast Gemini models capped at 4.0s each (<=12s) before instant Workers AI fallback
       const cascade = [
         'gemini-3-flash-preview',
         'gemini-flash-latest',
         'gemini-3.1-flash-lite',
-        ...(requestedModel ? [requestedModel] : []),
-        'gemini-3.5-flash',
-      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+      ];
 
       const safeBodyStr = JSON.stringify(safePayload);
       let lastStatus = 503;
@@ -690,7 +688,7 @@ export default {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: safeBodyStr,
-            signal: AbortSignal.timeout(5500),
+            signal: AbortSignal.timeout(4000),
           });
           lastStatus = upstreamResp.status;
           if (upstreamResp.ok) {
@@ -749,6 +747,58 @@ export default {
         status: 503,
         headers: aiHeaders,
       });
+    }
+
+    // 2.7 Whitelisted Portal Health Probe (probes *.onrender.com from Cloudflare Edge to eliminate Render-to-Render HTTP 429)
+    if (url.pathname === '/edge/portal-ping' && request.method === 'POST') {
+      const pHeaders = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      applyCorsAndSecurity(pHeaders, request, env);
+      let target = '';
+      try {
+        const body = await request.json();
+        target = String(body?.url || '').trim();
+      } catch {
+        return new Response(JSON.stringify({ error: 'INVALID_JSON' }), { status: 400, headers: pHeaders });
+      }
+      let parsedTarget;
+      try {
+        parsedTarget = new URL(target);
+      } catch {
+        return new Response(JSON.stringify({ error: 'INVALID_URL' }), { status: 400, headers: pHeaders });
+      }
+      const hostOk = parsedTarget.protocol === 'https:' && parsedTarget.hostname.toLowerCase().endsWith('.onrender.com');
+      const pathOk = parsedTarget.pathname === '/healthz' || parsedTarget.pathname === '/api/v1/health';
+      if (!hostOk || !pathOk) {
+        return new Response(JSON.stringify({ error: 'TARGET_NOT_ALLOWED' }), { status: 403, headers: pHeaders });
+      }
+
+      const t0 = Date.now();
+      try {
+        const up = await fetch(parsedTarget.toString(), {
+          method: 'GET',
+          headers: { 'User-Agent': 'VinaCore-EdgeProbe/1.3' },
+          signal: AbortSignal.timeout(7500),
+        });
+        const ms = Date.now() - t0;
+        const ok = up.status >= 200 && up.status < 400;
+        const sleeping = up.status === 502 || up.status === 503 || up.status === 504;
+        const statusText = ok
+          ? 'Healthy'
+          : (sleeping ? 'Đang ngủ (Render Free)' : `HTTP ${up.status}`);
+        return new Response(JSON.stringify({ ok, sleeping, status: statusText, statusCode: up.status, ms }), {
+          status: 200,
+          headers: pHeaders,
+        });
+      } catch {
+        const ms = Date.now() - t0;
+        return new Response(JSON.stringify({ ok: false, sleeping: true, status: 'Đang ngủ (Render Free)', statusCode: 0, ms }), {
+          status: 200,
+          headers: pHeaders,
+        });
+      }
     }
 
     // 3. Prefix Route Resolution across 39 apps
