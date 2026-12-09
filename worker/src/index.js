@@ -776,28 +776,93 @@ export default {
       }
 
       const t0 = Date.now();
+      const FAST_WAIT_MS = 6500;
+      const wakeTarget = parsedTarget.toString();
+      const probePromise = fetchImpl(wakeTarget, {
+        method: 'GET',
+        headers: { 'User-Agent': 'VinaCore-EdgeProbe/1.4' },
+        signal: AbortSignal.timeout(28000),
+      });
+
       try {
-        const up = await fetch(parsedTarget.toString(), {
-          method: 'GET',
-          headers: { 'User-Agent': 'VinaCore-EdgeProbe/1.3' },
-          signal: AbortSignal.timeout(7500),
-        });
+        const raced = await Promise.race([
+          probePromise.then(resp => ({ kind: 'resp', resp })),
+          new Promise(resolve => setTimeout(() => resolve({ kind: 'waking' }), FAST_WAIT_MS)),
+        ]);
         const ms = Date.now() - t0;
+
+        if (raced.kind === 'waking') {
+          // Keep the wake-up connection alive in background via ctx.waitUntil so Render Free finishes booting
+          if (ctx?.waitUntil) {
+            ctx.waitUntil(
+              probePromise
+                .then(r => r?.body?.cancel?.())
+                .catch(() => {})
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              sleeping: true,
+              waking: true,
+              via: 'cloudflare-edge',
+              colo: request.cf?.colo || '',
+              status: 'Đang đánh thức qua Cloudflare...',
+              statusCode: 0,
+              ms,
+            }),
+            { status: 200, headers: pHeaders }
+          );
+        }
+
+        const up = raced.resp;
+        try { await up.body?.cancel?.(); } catch {}
         const ok = up.status >= 200 && up.status < 400;
-        const sleeping = up.status === 502 || up.status === 503 || up.status === 504;
+        const sleeping = up.status === 429 || up.status === 502 || up.status === 503 || up.status === 504;
+        if (sleeping && ctx?.waitUntil) {
+          // Trigger one gentle background wake ping from Cloudflare Edge so sleeping container boots up
+          ctx.waitUntil(
+            new Promise(r => setTimeout(r, 1200))
+              .then(() => fetchImpl(wakeTarget, {
+                method: 'GET',
+                headers: { 'User-Agent': 'VinaCore-EdgeWake/1.4' },
+                signal: AbortSignal.timeout(25000),
+              }))
+              .then(r => r?.body?.cancel?.())
+              .catch(() => {})
+          );
+        }
         const statusText = ok
           ? 'Healthy'
-          : (sleeping ? 'Đang ngủ (Render Free)' : `HTTP ${up.status}`);
-        return new Response(JSON.stringify({ ok, sleeping, status: statusText, statusCode: up.status, ms }), {
-          status: 200,
-          headers: pHeaders,
-        });
+          : (sleeping ? 'Đang đánh thức qua Cloudflare...' : `HTTP ${up.status}`);
+        return new Response(
+          JSON.stringify({
+            ok,
+            sleeping,
+            waking: sleeping,
+            via: 'cloudflare-edge',
+            colo: request.cf?.colo || '',
+            status: statusText,
+            statusCode: up.status,
+            ms,
+          }),
+          { status: 200, headers: pHeaders }
+        );
       } catch {
         const ms = Date.now() - t0;
-        return new Response(JSON.stringify({ ok: false, sleeping: true, status: 'Đang ngủ (Render Free)', statusCode: 0, ms }), {
-          status: 200,
-          headers: pHeaders,
-        });
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            sleeping: true,
+            waking: true,
+            via: 'cloudflare-edge',
+            colo: request.cf?.colo || '',
+            status: 'Đang đánh thức qua Cloudflare...',
+            statusCode: 0,
+            ms,
+          }),
+          { status: 200, headers: pHeaders }
+        );
       }
     }
 
