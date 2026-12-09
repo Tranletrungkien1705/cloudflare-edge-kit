@@ -6,6 +6,9 @@ workers_dev = true
 [placement]
 mode = "smart"
 
+[ai]
+binding = "AI"
+
 [triggers]
 # 4-Account Safe Keep-Warm Cron: moi 10 phut (1 app/tai khoan => 720h/thang < 750h han muc)
 crons = ["*/10 * * * *"]

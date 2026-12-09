@@ -671,12 +671,13 @@ export default {
       const requestedModel = typeof parsed.model === 'string' && /^[a-z0-9.-]{4,48}$/i.test(parsed.model)
         ? parsed.model
         : null;
+      // Fast-first cascade: gemini-3-flash-preview (2.5s) leads ahead of slower models, each capped at 5.5s
       const cascade = [
-        ...(requestedModel ? [requestedModel] : []),
-        'gemini-3.5-flash',
         'gemini-3-flash-preview',
         'gemini-flash-latest',
         'gemini-3.1-flash-lite',
+        ...(requestedModel ? [requestedModel] : []),
+        'gemini-3.5-flash',
       ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
       const safeBodyStr = JSON.stringify(safePayload);
@@ -689,6 +690,7 @@ export default {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: safeBodyStr,
+            signal: AbortSignal.timeout(5500),
           });
           lastStatus = upstreamResp.status;
           if (upstreamResp.ok) {
@@ -705,8 +707,42 @@ export default {
             break;
           }
         } catch {
-          lastStatus = 502;
+          lastStatus = 504;
         }
+      }
+
+      // Ultra-fast resilient fallback via Cloudflare Workers AI (zero region blocks even in HKG, <1.5s)
+      if (env?.AI && typeof env.AI.run === 'function') {
+        try {
+          const cfMessages = [];
+          const sysText = safePayload.systemInstruction?.parts?.map(p => p?.text || '').join('\n').trim();
+          if (sysText) cfMessages.push({ role: 'system', content: sysText });
+          for (const c of (safePayload.contents || [])) {
+            const role = c?.role === 'model' ? 'assistant' : 'user';
+            const text = (c?.parts || []).map(p => p?.text || '').join('\n').trim();
+            if (text) cfMessages.push({ role, content: text });
+          }
+          const cfModels = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'];
+          for (const cfModel of cfModels) {
+            try {
+              const aiRes = await env.AI.run(cfModel, {
+                messages: cfMessages,
+                temperature: safePayload.generationConfig.temperature,
+                max_tokens: safePayload.generationConfig.maxOutputTokens,
+              });
+              const replyText = String(aiRes?.response || aiRes?.choices?.[0]?.message?.content || '').trim();
+              if (replyText) {
+                const wrapped = {
+                  candidates: [{ content: { role: 'model', parts: [{ text: replyText }] }, finishReason: 'STOP' }],
+                  modelVersion: cfModel,
+                };
+                aiHeaders.set('X-Vina-Ai-Model', cfModel);
+                aiHeaders.set('X-Vina-System', sysCode);
+                return new Response(JSON.stringify(wrapped), { status: 200, headers: aiHeaders });
+              }
+            } catch {}
+          }
+        } catch {}
       }
 
       return new Response(JSON.stringify({ error: 'UPSTREAM_AI_UNAVAILABLE', upstreamStatus: lastStatus, reason: lastReason, colo: request.cf?.colo || '' }), {
