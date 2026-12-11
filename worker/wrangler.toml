@@ -20,13 +20,13 @@ binding = "AI"
 binding = "MEDIA_BUCKET"
 bucket_name = "vinacore-media"
 
-[triggers]
-# 4-Account Safe Keep-Warm Cron: moi 10 phut (1 app/tai khoan => 720h/thang < 750h han muc)
-crons = ["*/10 * * * *"]
+# Keep-Warm Cron DA TAT HOAN TOAN theo yeu cau (0h lang phi ping nen; 5 tai khoan chia deu 39 app chay On-Demand)
+# [triggers]
+# crons = []
 
 [vars]
-# Toi da 1 app 24/7 moi tai khoan (5 slot: acc-1=dms, acc-2=qinvoice, acc-3=macro, acc-4=contract, acc-5=sso => 5 x 750h = 3,750h/thang)
-KEEP_WARM_KEYS = "dms,qinvoice,macro,contract,sso"
+# Tat Keep-Warm mac dinh (de trong = 0 app bi ping nen; 5 tai khoan x 750h = 3,750h/thang danh tron cho traffic that)
+KEEP_WARM_KEYS = ""
 WAKE_SPLASH_TIMEOUT_MS = "6000"
 EDGE_CACHE_TTL_SEC = "120"
 EDGE_CACHE_SWR_SEC = "600"

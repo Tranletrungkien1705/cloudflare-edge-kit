@@ -19,7 +19,7 @@ import {
 import { handleEdgeMediaRequest } from './r2Media.js';
 import { handleEdgeEmailRequest } from './emailRelay.js';
 
-export const DEFAULT_KEEP_WARM_KEYS = ['dms', 'qinvoice', 'macro', 'contract', 'sso'];
+export const DEFAULT_KEEP_WARM_KEYS = [];
 
 export const APP_REGISTRY = [
   // 4 Default 24/7 Keep-Warm Flagships (1 app per Render account)
@@ -1217,9 +1217,13 @@ export default {
    * Pings 1 flagship app per free account (720h/mo < 750h limit) without throwing on partial failure.
    */
   async scheduled(event, env = {}, ctx = { waitUntil: () => {} }) {
+    const cfg = getKeepWarmConfig(env);
+    if (!cfg.keys.length) {
+      return { ok: true, disabled: true, hotApps: [], warnings: [], utc: new Date().toISOString() };
+    }
     const fetchImpl = getFetchImpl(env);
     const summary = await pingKeepWarmTargets(env, fetchImpl);
-    summary.cron = event?.cron || '*/10 * * * *';
+    summary.cron = event?.cron || 'disabled';
     console.log('[VinaCore][KeepWarm]', JSON.stringify(summary));
 
     if (env?.STATUS_KV && ctx?.waitUntil) {

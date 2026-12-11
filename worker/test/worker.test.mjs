@@ -212,7 +212,7 @@ test('3. Edge cache caches safe public GETs and SKIPS requests with Authorizatio
   assert.equal(upstreamCalls, 3);
 });
 
-test('4. GET /edge/status returns valid JSON with 5 hot apps & respects 30s edge cache', async () => {
+test('4. GET /edge/status defaults to 0 keep-warm pings (disabled) & respects 30s edge cache', async () => {
   const mockCache = createMockCache();
   let probes = 0;
   const env = {
@@ -233,15 +233,15 @@ test('4. GET /edge/status returns valid JSON with 5 hot apps & respects 30s edge
   const body = await res1.json();
   assert.equal(body.ok, true);
   assert.equal(body.quotaSafe, true);
-  assert.equal(body.hotApps.length, 5);
+  assert.equal(body.hotApps.length, 0);
   assert.equal(typeof body.latencyMs, 'number');
   assert.ok(Date.parse(body.utc) > 0);
-  assert.equal(probes, 5);
+  assert.equal(probes, 0);
 
-  // Second request hits 30s edge cache without re-pinging upstreams
+  // Second request hits 30s edge cache
   const res2 = await worker.fetch(new Request('https://edge.vinacore.pages.dev/edge/status'), env, createCtx());
   assert.equal(res2.headers.get('X-Edge-Cache'), 'HIT');
-  assert.equal(probes, 5);
+  assert.equal(probes, 0);
 });
 
 test('5. Slow (>timeout) or 502 HTML navigation renders branded auto-wake splash with ZERO XSS', async () => {
