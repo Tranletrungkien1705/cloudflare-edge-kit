@@ -74,7 +74,7 @@ test('1. Prefix routing resolves all 35+ apps, strips unsafe headers, blocks ope
   });
   const res = await worker.fetch(req, env, createCtx());
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get('X-Upstream-Service'), 'https://miniwms.onrender.com');
+  assert.equal(res.headers.get('X-Upstream-Service'), 'https://miniwms-iegk.onrender.com');
   assert.equal(capturedReq.headers.get('cf-connecting-ip'), null);
   assert.equal(capturedReq.headers.get('connection'), null);
   assert.equal(capturedReq.headers.get('X-Forwarded-Prefix'), '/wms');
@@ -114,7 +114,7 @@ test('1. Prefix routing resolves all 35+ apps, strips unsafe headers, blocks ope
     createCtx()
   );
   assert.equal(wsRes.status, 200);
-  assert.equal(wsTarget, 'https://minicskh-4pir.onrender.com/hubs/chat');
+  assert.equal(wsTarget, 'https://minicskh-2afa.onrender.com/hubs/chat');
   assert.equal(wsUpgradeHeader, 'websocket');
 });
 
@@ -137,7 +137,7 @@ test('2. scheduled() Cron pings all 4 keep-warm targets cleanly, handles partial
   const summary = await worker.scheduled({ cron: '*/10 * * * *' }, env, createCtx());
   assert.equal(pingedUrls.length, 4);
   assert.ok(pingedUrls.includes('https://minidms-tk.onrender.com/healthz'));
-  assert.ok(pingedUrls.includes('https://minisso.onrender.com/healthz'));
+  assert.ok(pingedUrls.includes('https://minisso-pw2f.onrender.com/healthz'));
   assert.ok(pingedUrls.includes('https://macroflowatlas.onrender.com/api/v1/health'));
   assert.ok(pingedUrls.includes('https://minicontract-512u.onrender.com/healthz'));
   assert.equal(summary.quotaSafe, true);
@@ -146,7 +146,7 @@ test('2. scheduled() Cron pings all 4 keep-warm targets cleanly, handles partial
   assert.equal(summary.hotApps.find(x => x.key === 'contract')?.ok, false);
 
   // Quota collision warning when >1 app on same Render account
-  const warnCfg = getKeepWarmConfig({ KEEP_WARM_KEYS: 'dms,htc,sso,macro' });
+  const warnCfg = getKeepWarmConfig({ KEEP_WARM_KEYS: 'dms,mobile,sso,macro' });
   assert.equal(warnCfg.quotaSafe, false);
   assert.ok(warnCfg.warnings.some(w => w.includes('acc-1')));
 });
@@ -346,7 +346,7 @@ test('6. Security #3: Protocol-relative SSRF (/dms//evil.com & backslash paths) 
 
 test('7. Security #4: Backslash (/\\evil.com) and protocol-relative (//evil.com) redirects are blocked', async () => {
   // Direct unit checks on sanitizeRedirectLocation for both root (stripPrefix='') and prefixed routes
-  const rootMatch = { origin: 'https://minisso.onrender.com', stripPrefix: '' };
+  const rootMatch = { origin: 'https://minisso-pw2f.onrender.com', stripPrefix: '' };
   const dmsMatch = { origin: 'https://minidms-tk.onrender.com', stripPrefix: '/dms' };
 
   assert.equal(sanitizeRedirectLocation('/\\evil.com', rootMatch, 'https://vinacore-portal.pages.dev'), null);
@@ -489,4 +489,89 @@ test('8. Security #5: X-Api-Key bypasses cache, private/Set-Cookie never cached,
   assert.equal(isAllowedOrigin('https://minidms-tk.onrender.com', env), true);
   assert.equal(isAllowedOrigin('http://localhost:5173', env), true);
   assert.equal(isAllowedOrigin('https://app.vinacore.vn', env), true);
+});
+
+test('8. Cloudflare R2 Edge Media Storage: upload, cached GET with SVG CSP, DELETE, and graceful 503 fallback', async () => {
+  // Graceful 503 when MEDIA_BUCKET is not bound yet
+  const unconfigured = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/media/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }),
+    }),
+    {},
+    createCtx()
+  );
+  assert.equal(unconfigured.status, 503);
+
+  // Mock R2 bucket
+  const r2Store = new Map();
+  const mockBucket = {
+    async put(key, bytes, opts) {
+      r2Store.set(key, { bytes: new Uint8Array(bytes), httpMetadata: opts?.httpMetadata || {}, httpEtag: '"etag1"' });
+    },
+    async get(key) {
+      const hit = r2Store.get(key);
+      if (!hit) return null;
+      return {
+        httpMetadata: hit.httpMetadata,
+        httpEtag: hit.httpEtag,
+        async arrayBuffer() { return hit.bytes.buffer.slice(0); },
+      };
+    },
+    async delete(key) { r2Store.delete(key); },
+  };
+  const mockCache = createMockCache();
+  const env = { MEDIA_BUCKET: mockBucket, __CACHE: mockCache };
+
+  // Reject invalid mime type
+  const badRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/media/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://minisso-pw2f.onrender.com' },
+      body: JSON.stringify({ ownerType: 'avatar', ownerId: 'u1', dataUrl: 'data:text/html;base64,PHNjcmlwdD48L3NjcmlwdD4=' }),
+    }),
+    env,
+    createCtx()
+  );
+  assert.equal(badRes.status, 400);
+
+  // Upload valid SVG
+  const svgB64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"></svg>').toString('base64');
+  const upRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/media/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://minisso-pw2f.onrender.com' },
+      body: JSON.stringify({ ownerType: 'avatar', ownerId: 'admin', fileName: 'ava.svg', dataUrl: `data:image/svg+xml;base64,${svgB64}` }),
+    }),
+    env,
+    createCtx()
+  );
+  assert.equal(upRes.status, 200);
+  const upJson = await upRes.json();
+  assert.equal(upJson.storage, 'cloudflare-r2');
+  assert.ok(upJson.url.startsWith('https://edge.vinacore.pages.dev/edge/media/avatar/'));
+
+  // GET from R2 (MISS -> cached) with CSP sandbox for SVG
+  const ctxGet = createCtx();
+  const getRes1 = await worker.fetch(new Request(upJson.url), env, ctxGet);
+  await ctxGet.flush();
+  assert.equal(getRes1.status, 200);
+  assert.equal(getRes1.headers.get('Content-Type'), 'image/svg+xml');
+  assert.equal(getRes1.headers.get('X-Media-Storage'), 'cloudflare-r2');
+  assert.ok((getRes1.headers.get('Content-Security-Policy') || '').includes('sandbox'));
+
+  // Second GET hits Edge Cache
+  const getRes2 = await worker.fetch(new Request(upJson.url), env, createCtx());
+  assert.equal(getRes2.status, 200);
+  assert.equal(getRes2.headers.get('X-Edge-Cache'), 'HIT');
+
+  // DELETE removes from R2
+  const delRes = await worker.fetch(
+    new Request(upJson.url, { method: 'DELETE', headers: { Origin: 'https://minisso-pw2f.onrender.com' } }),
+    env,
+    createCtx()
+  );
+  assert.equal(delRes.status, 204);
+  assert.equal(r2Store.size, 0);
 });

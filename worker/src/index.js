@@ -16,36 +16,37 @@ import {
   encryptEdgeJsonResponse,
   verifyAndDecryptEdgeRequest,
 } from './edgeCrypto.js';
+import { handleEdgeMediaRequest } from './r2Media.js';
 
 export const DEFAULT_KEEP_WARM_KEYS = ['dms', 'sso', 'macro', 'contract'];
 
 export const APP_REGISTRY = [
   // 4 Default 24/7 Keep-Warm Flagships (1 app per Render account)
   { key: 'dms', name: 'MiniDMS', prefix: '/dms', origin: 'https://minidms-tk.onrender.com', healthPath: '/healthz', account: 'acc-1' },
-  { key: 'sso', name: 'MiniSSO', prefix: '/sso', origin: 'https://minisso.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'sso', name: 'MiniSSO', prefix: '/sso', origin: 'https://minisso-pw2f.onrender.com', healthPath: '/healthz', account: 'acc-5' },
   { key: 'macro', name: 'MacroFlowAtlas', prefix: '/macro', origin: 'https://macroflowatlas.onrender.com', healthPath: '/api/v1/health', account: 'acc-3' },
   { key: 'contract', name: 'MiniContract', prefix: '/contract', origin: 'https://minicontract-512u.onrender.com', healthPath: '/healthz', account: 'acc-4' },
 
   // Remaining 35 Live Services across 4 accounts (39 total)
-  { key: 'cskh', name: 'MiniCSKH', prefix: '/cskh', origin: 'https://minicskh-4pir.onrender.com', healthPath: '/healthz', account: 'acc-2' },
-  { key: 'loyalty', name: 'MiniLoyalty', prefix: '/loyalty', origin: 'https://miniloyalty-pj9w.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'cskh', name: 'MiniCSKH', prefix: '/cskh', origin: 'https://minicskh-2afa.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'loyalty', name: 'MiniLoyalty', prefix: '/loyalty', origin: 'https://miniloyalty-28im.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'pay', name: 'MiniPay', prefix: '/pay', origin: 'https://minipay-mje6.onrender.com', healthPath: '/healthz', account: 'acc-4' },
-  { key: 'stamp', name: 'MiniStamp', prefix: '/stamp', origin: 'https://ministamp.onrender.com', healthPath: '/healthz', account: 'acc-1' },
-  { key: 'trace', name: 'MiniTrace', prefix: '/trace', origin: 'https://minitrace.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'stamp', name: 'MiniStamp', prefix: '/stamp', origin: 'https://ministamp-adcz.onrender.com', healthPath: '/healthz', account: 'acc-5' },
+  { key: 'trace', name: 'MiniTrace', prefix: '/trace', origin: 'https://minitrace-pfb4.onrender.com', healthPath: '/healthz', account: 'acc-5' },
   { key: 'tvan', name: 'MiniTVAN', prefix: '/tvan', origin: 'https://minitvan-tk.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'qinvoice', name: 'QinvoiceLite', prefix: '/qinvoice', origin: 'https://qinvoicelite.onrender.com', healthPath: '/healthz', account: 'acc-2' },
-  { key: 'wms', name: 'MiniWMS', prefix: '/wms', origin: 'https://miniwms.onrender.com', healthPath: '/healthz', account: 'acc-1' },
-  { key: 'service', name: 'MiniService', prefix: '/service', origin: 'https://miniservice-hytf.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'wms', name: 'MiniWMS', prefix: '/wms', origin: 'https://miniwms-iegk.onrender.com', healthPath: '/healthz', account: 'acc-5' },
+  { key: 'service', name: 'MiniService', prefix: '/service', origin: 'https://miniservice-ev12.onrender.com', healthPath: '/healthz', account: 'acc-5' },
   { key: 'mobile', name: 'MiniMobile', prefix: '/mobile', origin: 'https://minimobile-tk.onrender.com', healthPath: '/healthz', account: 'acc-1' },
-  { key: 'htc', name: 'MiniHTC', prefix: '/htc', origin: 'https://minihtc.onrender.com', healthPath: '/healthz', account: 'acc-1' },
+  { key: 'htc', name: 'MiniHTC', prefix: '/htc', origin: 'https://minihtc-vbx1.onrender.com', healthPath: '/healthz', account: 'acc-5' },
   { key: 'ops', name: 'PersonalOpsHub', prefix: '/ops', origin: 'https://personalopshub.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'pricing', name: 'MiniPricing', prefix: '/pricing', origin: 'https://minipricing.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'vehicle', name: 'MiniVehicle', prefix: '/vehicle', origin: 'https://minivehicle.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'booking', name: 'MiniBooking', prefix: '/booking', origin: 'https://minibooking.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'sales', name: 'MiniSales', prefix: '/sales', origin: 'https://minisales.onrender.com', healthPath: '/healthz', account: 'acc-4' },
-  { key: 'parts', name: 'MiniParts', prefix: '/parts', origin: 'https://miniparts.onrender.com', healthPath: '/healthz', account: 'acc-4' },
-  { key: 'rbac', name: 'MiniRBAC', prefix: '/rbac', origin: 'https://minirbac.onrender.com', healthPath: '/healthz', account: 'acc-2' },
-  { key: 'hr', name: 'MiniHR', prefix: '/hr', origin: 'https://minihr-kz1i.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'parts', name: 'MiniParts', prefix: '/parts', origin: 'https://miniparts-yzv3.onrender.com', healthPath: '/healthz', account: 'acc-5' },
+  { key: 'rbac', name: 'MiniRBAC', prefix: '/rbac', origin: 'https://minirbac-0tip.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'hr', name: 'MiniHR', prefix: '/hr', origin: 'https://minihr-yukw.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'geo', name: 'MiniGeo', prefix: '/geo', origin: 'https://minigeo-fz3y.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'form', name: 'MiniForm', prefix: '/form', origin: 'https://miniform.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'origin', name: 'MiniOrigin', prefix: '/origin', origin: 'https://miniorigin-huug.onrender.com', healthPath: '/healthz', account: 'acc-3' },
@@ -54,8 +55,8 @@ export const APP_REGISTRY = [
   { key: 'notify', name: 'MiniNotify', prefix: '/notify', origin: 'https://mininotify-take.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'reconcile', name: 'MiniReconcile', prefix: '/reconcile', origin: 'https://minireconcile.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'insurance', name: 'MiniInsurance', prefix: '/insurance', origin: 'https://miniinsurance.onrender.com', healthPath: '/healthz', account: 'acc-4' },
-  { key: 'pim', name: 'MiniPIM', prefix: '/pim', origin: 'https://minipim.onrender.com', healthPath: '/healthz', account: 'acc-1' },
-  { key: 'gate', name: 'MiniGate', prefix: '/gate', origin: 'https://minigate-pasj.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'pim', name: 'MiniPIM', prefix: '/pim', origin: 'https://minipim-26na.onrender.com', healthPath: '/healthz', account: 'acc-5' },
+  { key: 'gate', name: 'MiniGate', prefix: '/gate', origin: 'https://minigate-iskv.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'accounting', name: 'MiniAccounting', prefix: '/accounting', origin: 'https://miniaccounting.onrender.com', healthPath: '/healthz', account: 'acc-1' },
   { key: 'showroom', name: 'MiniShowroom', prefix: '/showroom', origin: 'https://minishowroom.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'dropship', name: 'DropshipOpsVN', prefix: '/dropship', origin: 'https://dropshipopsvn.onrender.com', healthPath: '/healthz', account: 'acc-4', publicIsolated: true },
@@ -613,7 +614,7 @@ export default {
       });
     }
 
-    // 2.6 Central VinaCore Gemini AI Gateway (GEMINI_API_KEY lives strictly in Cloudflare Secret Vault)
+    // 2.6 Central VinaCore AI Gateway — Economy-First Cascade (Workers AI -> Groq Free -> CodeGPT -> Gemini)
     if (url.pathname === '/edge/ai/chat' && request.method === 'POST') {
       const aiHeaders = new Headers({
         'Content-Type': 'application/json; charset=utf-8',
@@ -627,14 +628,6 @@ export default {
       if (!validSystem) {
         return new Response(JSON.stringify({ error: 'INVALID_SYSTEM', message: 'Missing or invalid X-Vina-System header.' }), {
           status: 403,
-          headers: aiHeaders,
-        });
-      }
-
-      const apiKey = typeof env?.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
-      if (!apiKey) {
-        return new Response(JSON.stringify({ error: 'AI_KEY_NOT_CONFIGURED' }), {
-          status: 503,
           headers: aiHeaders,
         });
       }
@@ -668,79 +661,146 @@ export default {
         maxOutputTokens: Math.min(2048, Number(parsed.generationConfig?.maxOutputTokens) || 1024),
       };
 
-      const requestedModel = typeof parsed.model === 'string' && /^[a-z0-9.-]{4,48}$/i.test(parsed.model)
-        ? parsed.model
-        : null;
-      // Fast-first cascade: 3 fast Gemini models capped at 4.0s each (<=12s) before instant Workers AI fallback
-      const cascade = [
-        'gemini-3-flash-preview',
-        'gemini-flash-latest',
-        'gemini-3.1-flash-lite',
-      ];
-
-      const safeBodyStr = JSON.stringify(safePayload);
-      let lastStatus = 503;
-      let lastReason = '';
-      for (const model of cascade) {
-        try {
-          const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-          const upstreamResp = await fetch(upstreamUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: safeBodyStr,
-            signal: AbortSignal.timeout(4000),
-          });
-          lastStatus = upstreamResp.status;
-          if (upstreamResp.ok) {
-            const upstreamText = await upstreamResp.text();
-            aiHeaders.set('X-Vina-Ai-Model', model);
-            aiHeaders.set('X-Vina-System', sysCode);
-            return new Response(upstreamText, { status: 200, headers: aiHeaders });
-          }
-          try {
-            const errJson = await upstreamResp.json();
-            lastReason = String(errJson?.error?.message || '').slice(0, 140);
-          } catch {}
-          if (upstreamResp.status !== 429 && upstreamResp.status !== 503 && upstreamResp.status !== 504 && upstreamResp.status !== 404) {
-            break;
-          }
-        } catch {
-          lastStatus = 504;
+      const buildOpenAiMessages = () => {
+        const msgs = [];
+        const sysText = safePayload.systemInstruction?.parts?.map(p => p?.text || '').join('\n').trim();
+        if (sysText) msgs.push({ role: 'system', content: sysText });
+        for (const c of (safePayload.contents || [])) {
+          const role = c?.role === 'model' ? 'assistant' : 'user';
+          const text = (c?.parts || []).map(p => p?.text || '').join('\n').trim();
+          if (text) msgs.push({ role, content: text });
         }
-      }
+        return msgs;
+      };
 
-      // Ultra-fast resilient fallback via Cloudflare Workers AI (zero region blocks even in HKG, <1.5s)
-      if (env?.AI && typeof env.AI.run === 'function') {
-        try {
-          const cfMessages = [];
-          const sysText = safePayload.systemInstruction?.parts?.map(p => p?.text || '').join('\n').trim();
-          if (sysText) cfMessages.push({ role: 'system', content: sysText });
-          for (const c of (safePayload.contents || [])) {
-            const role = c?.role === 'model' ? 'assistant' : 'user';
-            const text = (c?.parts || []).map(p => p?.text || '').join('\n').trim();
-            if (text) cfMessages.push({ role, content: text });
-          }
-          const cfModels = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'];
-          for (const cfModel of cfModels) {
-            try {
-              const aiRes = await env.AI.run(cfModel, {
-                messages: cfMessages,
+      const wrapGeminiResponse = (replyText, modelLabel) => {
+        const wrapped = {
+          candidates: [{ content: { role: 'model', parts: [{ text: replyText }] }, finishReason: 'STOP' }],
+          modelVersion: modelLabel,
+        };
+        aiHeaders.set('X-Vina-Ai-Model', modelLabel);
+        aiHeaders.set('X-Vina-System', sysCode);
+        return new Response(JSON.stringify(wrapped), { status: 200, headers: aiHeaders });
+      };
+
+      const tryWorkersAi = async () => {
+        if (!env?.AI || typeof env.AI.run !== 'function') return null;
+        const cfMessages = buildOpenAiMessages();
+        const cfModels = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+        for (const cfModel of cfModels) {
+          try {
+            const aiRes = await env.AI.run(cfModel, {
+              messages: cfMessages,
+              temperature: safePayload.generationConfig.temperature,
+              max_tokens: safePayload.generationConfig.maxOutputTokens,
+            });
+            const replyText = String(aiRes?.response || aiRes?.choices?.[0]?.message?.content || '').trim();
+            if (replyText) return wrapGeminiResponse(replyText, cfModel);
+          } catch {}
+        }
+        return null;
+      };
+
+      const tryGroq = async () => {
+        const groqKey = typeof env?.GROQ_API_KEY === 'string' ? env.GROQ_API_KEY.trim() : '';
+        if (!groqKey) return null;
+        const groqMessages = buildOpenAiMessages();
+        for (const gModel of ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b']) {
+          try {
+            const resp = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+              body: JSON.stringify({
+                model: gModel,
+                messages: groqMessages,
                 temperature: safePayload.generationConfig.temperature,
                 max_tokens: safePayload.generationConfig.maxOutputTokens,
-              });
-              const replyText = String(aiRes?.response || aiRes?.choices?.[0]?.message?.content || '').trim();
-              if (replyText) {
-                const wrapped = {
-                  candidates: [{ content: { role: 'model', parts: [{ text: replyText }] }, finishReason: 'STOP' }],
-                  modelVersion: cfModel,
-                };
-                aiHeaders.set('X-Vina-Ai-Model', cfModel);
-                aiHeaders.set('X-Vina-System', sysCode);
-                return new Response(JSON.stringify(wrapped), { status: 200, headers: aiHeaders });
-              }
-            } catch {}
-          }
+              }),
+              signal: AbortSignal.timeout(5000),
+            });
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            const replyText = String(data?.choices?.[0]?.message?.content || '').trim();
+            if (replyText) return wrapGeminiResponse(replyText, `groq:${gModel}`);
+          } catch {}
+        }
+        return null;
+      };
+
+      const tryCodeGpt = async () => {
+        const cgKey = typeof env?.CODEGPT_API_KEY === 'string' ? env.CODEGPT_API_KEY.trim() : '';
+        const cgAgent = typeof env?.CODEGPT_AGENT_ID === 'string' ? env.CODEGPT_AGENT_ID.trim() : '';
+        if (!cgKey || !cgAgent) return null;
+        try {
+          const cgUrl = (typeof env?.CODEGPT_API_URL === 'string' && env.CODEGPT_API_URL.trim())
+            ? env.CODEGPT_API_URL.trim()
+            : 'https://api-beta.codegpt.co/api/v1/chat/completions';
+          const resp = await fetchImpl(cgUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${cgKey}` },
+            body: JSON.stringify({
+              agentId: cgAgent,
+              stream: false,
+              format: 'json',
+              messages: buildOpenAiMessages(),
+            }),
+            signal: AbortSignal.timeout(12000),
+          });
+          if (!resp.ok) return null;
+          const data = await resp.json();
+          const replyText = String(data?.choices?.[0]?.message?.content || '').trim();
+          if (replyText) return wrapGeminiResponse(replyText, 'codegpt-agent');
         } catch {}
+        return null;
+      };
+
+      let lastStatus = 503;
+      let lastReason = '';
+      const tryGemini = async () => {
+        const apiKey = typeof env?.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
+        if (!apiKey) return null;
+        const cascade = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+        const safeBodyStr = JSON.stringify(safePayload);
+        for (const model of cascade) {
+          try {
+            const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const upstreamResp = await fetchImpl(upstreamUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: safeBodyStr,
+              signal: AbortSignal.timeout(4000),
+            });
+            lastStatus = upstreamResp.status;
+            if (upstreamResp.ok) {
+              const upstreamText = await upstreamResp.text();
+              aiHeaders.set('X-Vina-Ai-Model', model);
+              aiHeaders.set('X-Vina-System', sysCode);
+              return new Response(upstreamText, { status: 200, headers: aiHeaders });
+            }
+            try {
+              const errJson = await upstreamResp.json();
+              lastReason = String(errJson?.error?.message || '').slice(0, 140);
+            } catch {}
+            if (upstreamResp.status !== 429 && upstreamResp.status !== 503 && upstreamResp.status !== 504 && upstreamResp.status !== 404) {
+              break;
+            }
+          } catch {
+            lastStatus = 504;
+          }
+        }
+        return null;
+      };
+
+      // Default: Economy-First (Groq qwen3.8-27b ~330ms -> Workers AI llama-3.3-70b -> CodeGPT -> Gemini)
+      // Set AI_EDGE_MODE=gemini-first if you ever want Gemini primary again.
+      const edgeMode = String(env?.AI_EDGE_MODE || 'economy-first').trim().toLowerCase();
+      const order = edgeMode === 'gemini-first'
+        ? [tryGemini, tryGroq, tryWorkersAi, tryCodeGpt]
+        : [tryGroq, tryWorkersAi, tryCodeGpt, tryGemini];
+
+      for (const step of order) {
+        const hit = await step();
+        if (hit) return hit;
       }
 
       return new Response(JSON.stringify({ error: 'UPSTREAM_AI_UNAVAILABLE', upstreamStatus: lastStatus, reason: lastReason, colo: request.cf?.colo || '' }), {
@@ -864,6 +924,15 @@ export default {
           { status: 200, headers: pHeaders }
         );
       }
+    }
+
+    // 2.9 Cloudflare R2 Edge Media Storage (/edge/media/upload, GET/DELETE /edge/media/{key})
+    if (url.pathname.startsWith('/edge/media/')) {
+      return handleEdgeMediaRequest(request, url, env, ctx, {
+        applyCorsAndSecurity,
+        isAllowedOrigin,
+        edgeCache,
+      });
     }
 
     // 3. Prefix Route Resolution across 39 apps

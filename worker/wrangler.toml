@@ -9,6 +9,17 @@ mode = "smart"
 [ai]
 binding = "AI"
 
+# ==============================================================================
+# CLOUDFLARE R2 MEDIA STORAGE (10GB/thang Mien phi, $0 phi bang thong Egress)
+# Cach kich hoat 1 lan:
+#   cd worker
+#   npx wrangler r2 bucket create vinacore-media
+# Sau do bo dau '#' o 3 dong [[r2_buckets]] ben duoi va chay: npx wrangler deploy
+# ==============================================================================
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "vinacore-media"
+
 [triggers]
 # 4-Account Safe Keep-Warm Cron: moi 10 phut (1 app/tai khoan => 720h/thang < 750h han muc)
 crons = ["*/10 * * * *"]
