@@ -25,8 +25,8 @@ bucket_name = "vinacore-media"
 crons = ["*/10 * * * *"]
 
 [vars]
-# Toi da 1 app moi tai khoan (4 slot: acc-1=dms, acc-2=sso, acc-3=macro, acc-4=contract)
-KEEP_WARM_KEYS = "dms,sso,macro,contract"
+# Toi da 1 app 24/7 moi tai khoan (5 slot: acc-1=dms, acc-2=qinvoice, acc-3=macro, acc-4=contract, acc-5=sso => 5 x 750h = 3,750h/thang)
+KEEP_WARM_KEYS = "dms,qinvoice,macro,contract,sso"
 WAKE_SPLASH_TIMEOUT_MS = "6000"
 EDGE_CACHE_TTL_SEC = "120"
 EDGE_CACHE_SWR_SEC = "600"

@@ -212,7 +212,7 @@ test('3. Edge cache caches safe public GETs and SKIPS requests with Authorizatio
   assert.equal(upstreamCalls, 3);
 });
 
-test('4. GET /edge/status returns valid JSON with 4 hot apps & respects 30s edge cache', async () => {
+test('4. GET /edge/status returns valid JSON with 5 hot apps & respects 30s edge cache', async () => {
   const mockCache = createMockCache();
   let probes = 0;
   const env = {
@@ -233,15 +233,15 @@ test('4. GET /edge/status returns valid JSON with 4 hot apps & respects 30s edge
   const body = await res1.json();
   assert.equal(body.ok, true);
   assert.equal(body.quotaSafe, true);
-  assert.equal(body.hotApps.length, 4);
+  assert.equal(body.hotApps.length, 5);
   assert.equal(typeof body.latencyMs, 'number');
   assert.ok(Date.parse(body.utc) > 0);
-  assert.equal(probes, 4);
+  assert.equal(probes, 5);
 
   // Second request hits 30s edge cache without re-pinging upstreams
   const res2 = await worker.fetch(new Request('https://edge.vinacore.pages.dev/edge/status'), env, createCtx());
   assert.equal(res2.headers.get('X-Edge-Cache'), 'HIT');
-  assert.equal(probes, 4);
+  assert.equal(probes, 5);
 });
 
 test('5. Slow (>timeout) or 502 HTML navigation renders branded auto-wake splash with ZERO XSS', async () => {
@@ -574,4 +574,52 @@ test('8. Cloudflare R2 Edge Media Storage: upload, cached GET with SVG CSP, DELE
   );
   assert.equal(delRes.status, 204);
   assert.equal(r2Store.size, 0);
+});
+
+test('9. Cloudflare Edge Email Relay (/edge/email/status & /edge/email/send -> Brevo v3 HTTPS)', async () => {
+  // Status without key
+  const stRes = await worker.fetch(new Request('https://edge.vinacore.pages.dev/edge/email/status'), {}, createCtx());
+  assert.equal(stRes.status, 200);
+  const stJson = await stRes.json();
+  assert.equal(stJson.configured, false);
+
+  // Reject unauthorized caller when token secret is configured
+  const unauthRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: 'a@b.com', subject: 'Hi', textContent: 'Test' }),
+    }),
+    { EDGE_EMAIL_RELAY_TOKEN: 'relay-secret', BREVO_API_KEY: 'test-key' },
+    createCtx()
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // Forward valid payload to Brevo v3
+  let capturedUrl = '';
+  let capturedBody = null;
+  const okRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-VinaCore-Email-Token': 'relay-secret' },
+      body: JSON.stringify({ to: 'client@demo.vn', subject: 'Hop dong #01', htmlContent: '<p>Ky dien tu</p>' }),
+    }),
+    {
+      EDGE_EMAIL_RELAY_TOKEN: 'relay-secret',
+      BREVO_API_KEY: 'test-key',
+      BREVO_SENDER_EMAIL: 'noreply@vinacore.vn',
+      __FETCH: async (u, init) => {
+        capturedUrl = String(u);
+        capturedBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({ messageId: '<msg-edge-1@brevo>' }), { status: 201 });
+      },
+    },
+    createCtx()
+  );
+  assert.equal(okRes.status, 200);
+  const okJson = await okRes.json();
+  assert.equal(okJson.ok, true);
+  assert.equal(okJson.messageId, '<msg-edge-1@brevo>');
+  assert.equal(capturedUrl, 'https://api.brevo.com/v3/smtp/email');
+  assert.equal(capturedBody.to[0].email, 'client@demo.vn');
 });

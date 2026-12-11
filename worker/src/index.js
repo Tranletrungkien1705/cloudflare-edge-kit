@@ -17,8 +17,9 @@ import {
   verifyAndDecryptEdgeRequest,
 } from './edgeCrypto.js';
 import { handleEdgeMediaRequest } from './r2Media.js';
+import { handleEdgeEmailRequest } from './emailRelay.js';
 
-export const DEFAULT_KEEP_WARM_KEYS = ['dms', 'sso', 'macro', 'contract'];
+export const DEFAULT_KEEP_WARM_KEYS = ['dms', 'qinvoice', 'macro', 'contract', 'sso'];
 
 export const APP_REGISTRY = [
   // 4 Default 24/7 Keep-Warm Flagships (1 app per Render account)
@@ -143,16 +144,16 @@ export function getKeepWarmConfig(env) {
     }
   }
 
-  if (uniqueKeys.length > 4) {
+  if (uniqueKeys.length > 5) {
     warnings.push(
-      `${uniqueKeys.length} keep-warm apps configured across 4 free accounts; maximum 4 recommended to stay under 750h/mo per account.`
+      `${uniqueKeys.length} keep-warm apps configured across 5 free accounts; maximum 5 recommended to stay under 750h/mo per account.`
     );
   }
 
   return {
     keys: uniqueKeys,
     apps: uniqueKeys.map(k => APP_BY_KEY[k]),
-    quotaSafe: warnings.length === 0 && uniqueKeys.length <= 4,
+    quotaSafe: warnings.length === 0 && uniqueKeys.length <= 5,
     warnings,
   };
 }
@@ -932,6 +933,15 @@ export default {
         applyCorsAndSecurity,
         isAllowedOrigin,
         edgeCache,
+      });
+    }
+
+    // 2.95 Cloudflare Edge Email Relay (/edge/email/send, /edge/email/status -> Brevo REST API v3 over HTTPS 443)
+    if (url.pathname.startsWith('/edge/email/')) {
+      return handleEdgeEmailRequest(request, url, env, {
+        applyCorsAndSecurity,
+        isAllowedOrigin,
+        fetchImpl,
       });
     }
 
