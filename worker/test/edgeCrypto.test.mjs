@@ -46,9 +46,9 @@ test('1. APP_REGISTRY has 39 apps, fixed MiniNotify origin & 4 new isolated/ecos
   assert.equal(APP_BY_KEY.notify.origin, 'https://mininotify-take.onrender.com');
   assert.equal(APP_BY_KEY.dropship.origin, 'https://dropshipopsvn.onrender.com');
   assert.equal(APP_BY_KEY.dropship.publicIsolated, true);
-  assert.equal(APP_BY_KEY.veloca.origin, 'https://miniveloca.onrender.com');
-  assert.equal(APP_BY_KEY.hcc.origin, 'https://minihcc.onrender.com');
-  assert.equal(APP_BY_KEY.devhub.origin, 'https://minidevhub.onrender.com');
+  assert.equal(APP_BY_KEY.veloca.origin, 'https://miniveloca-yyff.onrender.com');
+  assert.equal(APP_BY_KEY.hcc.origin, 'https://minihcc-uwy3.onrender.com');
+  assert.equal(APP_BY_KEY.devhub.origin, 'https://minidevhub-pxrc.onrender.com');
 
   for (const key of ['notify', 'dropship', 'veloca', 'hcc', 'devhub']) {
     const r = resolveRoute(`/${key}/api/v1/ping`, {});
