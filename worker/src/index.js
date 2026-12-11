@@ -810,6 +810,91 @@ export default {
       });
     }
 
+    // 2.65 Central VinaCore AI Image Generator (Cloudflare Workers AI Flux-1-Schnell -> SDXL-Lightning fallback)
+    if (url.pathname === '/edge/ai/image' && request.method === 'POST') {
+      const imgHeaders = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      applyCorsAndSecurity(imgHeaders, request, env);
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return new Response(JSON.stringify({ ok: false, error: 'INVALID_JSON' }), { status: 400, headers: imgHeaders });
+      }
+      const prompt = String(body?.prompt || '').trim().slice(0, 1200);
+      if (!prompt) {
+        return new Response(JSON.stringify({ ok: false, error: 'MISSING_PROMPT' }), { status: 400, headers: imgHeaders });
+      }
+      if (!env?.AI || typeof env.AI.run !== 'function') {
+        return new Response(JSON.stringify({ ok: false, error: 'WORKERS_AI_NOT_BOUND' }), { status: 503, headers: imgHeaders });
+      }
+      const t0 = Date.now();
+      const steps = Math.min(8, Math.max(2, Number(body?.steps || body?.num_steps || 4)));
+
+      // Primary: Flux-1-Schnell (photorealistic faces & commercial products, ~2-3s, returns { image: base64 })
+      try {
+        const fluxRes = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', {
+          prompt,
+          steps,
+        });
+        const b64 = typeof fluxRes?.image === 'string' ? fluxRes.image.trim() : '';
+        if (b64.length > 200) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              model: '@cf/black-forest-labs/flux-1-schnell',
+              mimeType: 'image/jpeg',
+              dataUrl: `data:image/jpeg;base64,${b64}`,
+              ms: Date.now() - t0,
+            }),
+            { status: 200, headers: imgHeaders }
+          );
+        }
+      } catch (e) {
+        // Fallback to SDXL-Lightning below
+      }
+
+      // Fallback: SDXL-Lightning (returns raw PNG/JPEG ReadableStream / ArrayBuffer)
+      try {
+        const sdRes = await env.AI.run('@cf/bytedance/stable-diffusion-xl-lightning', {
+          prompt,
+          num_steps: steps,
+        });
+        const buf = sdRes instanceof ArrayBuffer
+          ? new Uint8Array(sdRes)
+          : (sdRes instanceof Uint8Array ? sdRes : new Uint8Array(await new Response(sdRes).arrayBuffer()));
+        if (buf.byteLength > 200) {
+          let bin = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < buf.length; i += chunk) {
+            bin += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
+          }
+          const b64 = btoa(bin);
+          const isPng = buf[0] === 0x89 && buf[1] === 0x50;
+          const mime = isPng ? 'image/png' : 'image/jpeg';
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              model: '@cf/bytedance/stable-diffusion-xl-lightning',
+              mimeType: mime,
+              dataUrl: `data:${mime};base64,${b64}`,
+              ms: Date.now() - t0,
+            }),
+            { status: 200, headers: imgHeaders }
+          );
+        }
+      } catch (err2) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'AI_IMAGE_FAILED', detail: String(err2?.message || err2), ms: Date.now() - t0 }),
+          { status: 502, headers: imgHeaders }
+        );
+      }
+
+      return new Response(JSON.stringify({ ok: false, error: 'EMPTY_AI_IMAGE', ms: Date.now() - t0 }), { status: 502, headers: imgHeaders });
+    }
+
     // 2.7 Whitelisted Portal Health Probe (probes *.onrender.com from Cloudflare Edge to eliminate Render-to-Render HTTP 429)
     if (url.pathname === '/edge/portal-ping' && request.method === 'POST') {
       const pHeaders = new Headers({
