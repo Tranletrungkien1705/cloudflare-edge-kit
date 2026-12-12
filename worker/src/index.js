@@ -18,6 +18,7 @@ import {
 } from './edgeCrypto.js';
 import { handleEdgeMediaRequest } from './r2Media.js';
 import { handleEdgeEmailRequest } from './emailRelay.js';
+import { handleEdgeSsoRequest } from './ssoBroker.js';
 
 export const DEFAULT_KEEP_WARM_KEYS = [];
 
@@ -1027,6 +1028,19 @@ export default {
         applyCorsAndSecurity,
         isAllowedOrigin,
         fetchImpl,
+      });
+    }
+
+    // 2.96 Safe-Browsing-Clean Cloudflare Edge SSO Broker (/edge/sso/check, /establish, /logout, /status)
+    if (url.pathname.startsWith('/edge/sso/')) {
+      const registryHosts = new Set(
+        APP_REGISTRY.map(a => {
+          try { return new URL(getOrigin(a, env)).hostname.toLowerCase(); } catch { return ''; }
+        }).filter(Boolean)
+      );
+      return handleEdgeSsoRequest(request, url, env, ctx, {
+        fetchImpl,
+        registryHosts,
       });
     }
 

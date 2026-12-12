@@ -689,3 +689,86 @@ test('10. Cloudflare R2 Multipart Enterprise Files (PDF/Audio/Office), ?download
   );
   assert.equal(badRes.status, 400);
 });
+
+test('16. Edge SSO Broker: establish, silent 0-click check handoff, logout, and open-redirect block', async () => {
+  const calls = [];
+  const env = {
+    __FETCH: async (url, init) => {
+      const body = init?.body ? JSON.parse(init.body) : {};
+      calls.push({ url: String(url), body });
+      if (String(url).endsWith('/api/auth/handoff/exchange')) {
+        return new Response(JSON.stringify({ ok: true, refreshToken: 'rt_edge_demo_123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (String(url).endsWith('/api/auth/handoff/mint')) {
+        if (body.refreshToken === 'rt_edge_demo_123') {
+          return new Response(JSON.stringify({ ok: true, ticket: 'vcht_single_use_999', expiresIn: 60 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ error: 'invalid' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  };
+
+  // 1. Block evil open-redirect target
+  const evilRes = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/check?target=https://evil.com&returnTo=/'),
+    env,
+    createCtx()
+  );
+  assert.equal(evilRes.status, 400);
+
+  // 2. Establish sets vc_edge_rt cookie and redirects to allowed VinaCore app
+  const estRes = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/establish?ticket=vcht_init&returnTo=https%3A%2F%2Fminipay-yvvf.onrender.com%2F'),
+    env,
+    createCtx()
+  );
+  assert.equal(estRes.status, 302);
+  assert.equal(estRes.headers.get('Location'), 'https://minipay-yvvf.onrender.com/');
+  const setCookie = estRes.headers.get('Set-Cookie') || '';
+  assert.ok(setCookie.includes('vc_edge_rt=rt_edge_demo_123'));
+  assert.ok(setCookie.includes('HttpOnly'));
+
+  // 3. Silent check WITH cookie -> mints 60s handoff ticket & 302s straight to /sso-handoff
+  const chkOk = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/check?target=https%3A%2F%2Fminiinsurance-n1vy.onrender.com&returnTo=%2Fpolicies', {
+      headers: { Cookie: 'vc_edge_rt=rt_edge_demo_123' },
+    }),
+    env,
+    createCtx()
+  );
+  assert.equal(chkOk.status, 302);
+  assert.equal(
+    chkOk.headers.get('Location'),
+    'https://miniinsurance-n1vy.onrender.com/sso-handoff?ticket=vcht_single_use_999&returnTo=%2Fpolicies'
+  );
+
+  // 4. Silent check WITHOUT cookie -> redirects to /sso-signin?checked=1 (zero loop)
+  const chkMiss = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/check?target=https%3A%2F%2Fminiinsurance-n1vy.onrender.com&returnTo=%2F'),
+    env,
+    createCtx()
+  );
+  assert.equal(chkMiss.status, 302);
+  assert.equal(
+    chkMiss.headers.get('Location'),
+    'https://miniinsurance-n1vy.onrender.com/sso-signin?checked=1&returnTo=%2F'
+  );
+
+  // 5. Logout revokes and clears cookie
+  const loRes = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/logout?returnTo=https%3A%2F%2Fminipay-yvvf.onrender.com%2Fsso-signin%3Fchecked%3D1', {
+      headers: { Cookie: 'vc_edge_rt=rt_edge_demo_123' },
+    }),
+    env,
+    createCtx()
+  );
+  assert.equal(loRes.status, 302);
+  assert.ok((loRes.headers.get('Set-Cookie') || '').includes('Max-Age=0'));
+});
