@@ -231,17 +231,11 @@ export async function handleEdgeSsoRequest(request, url, env, ctx, deps) {
     const safeDest = isAllowedSsoTarget(rawReturn, env, registryHosts) ? rawReturn : 'https://vinacore-portal.pages.dev/';
 
     if (edgeRt) {
-      const revokePromise = fetchImpl(`${ssoOrigin}/api/auth/handoff/revoke`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: edgeRt }),
-        signal: AbortSignal.timeout(4000),
-      }).catch(() => {});
-      if (ctx && typeof ctx.waitUntil === 'function') {
-        ctx.waitUntil(revokePromise);
-      } else {
-        await revokePromise;
-      }
+      // Await revocation so MiniSSO DB marks the entire session + all apps' refresh tokens revoked BEFORE browser redirects!
+      await postJsonWithRetry(fetchImpl, `${ssoOrigin}/api/auth/handoff/revoke`, {
+        refreshToken: edgeRt,
+        reason: 'EdgeSsoGlobalLogout',
+      }, 2).catch(() => {});
     }
 
     return redirectResponse(safeDest, [buildCookieHeader('', 0, isHttps)]);
