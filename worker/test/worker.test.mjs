@@ -623,3 +623,69 @@ test('9. Cloudflare Edge Email Relay (/edge/email/status & /edge/email/send -> B
   assert.equal(capturedUrl, 'https://api.brevo.com/v3/smtp/email');
   assert.equal(capturedBody.to[0].email, 'client@demo.vn');
 });
+
+test('10. Cloudflare R2 Multipart Enterprise Files (PDF/Audio/Office), ?download=1 Content-Disposition & Executable Block', async () => {
+  const r2Store = new Map();
+  const mockBucket = {
+    async put(key, bytes, opts) {
+      r2Store.set(key, {
+        bytes: new Uint8Array(bytes),
+        httpMetadata: opts?.httpMetadata || {},
+        customMetadata: opts?.customMetadata || {},
+        httpEtag: '"etag-mp1"',
+      });
+    },
+    async get(key) {
+      const hit = r2Store.get(key);
+      if (!hit) return null;
+      return {
+        httpMetadata: hit.httpMetadata,
+        customMetadata: hit.customMetadata,
+        httpEtag: hit.httpEtag,
+        async arrayBuffer() { return hit.bytes.buffer.slice(0); },
+      };
+    },
+    async delete(key) { r2Store.delete(key); },
+  };
+  const env = { MEDIA_BUCKET: mockBucket, __CACHE: createMockCache() };
+
+  // Status check
+  const stRes = await worker.fetch(new Request('https://edge.vinacore.pages.dev/edge/media/status'), env, createCtx());
+  assert.equal(stRes.status, 200);
+  const stJson = await stRes.json();
+  assert.equal(stJson.configured, true);
+  assert.equal(stJson.supportsMultipart, true);
+
+  // Multipart PDF upload
+  const fdPdf = new FormData();
+  fdPdf.append('ownerType', 'minicskh');
+  fdPdf.append('ownerId', 'et20260001');
+  fdPdf.append('file', new Blob(['%PDF-1.4\n%test\n%%EOF'], { type: 'application/pdf' }), 'bien-ban-cskh.pdf');
+  const upPdf = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/media/upload', { method: 'POST', body: fdPdf }),
+    env,
+    createCtx()
+  );
+  assert.equal(upPdf.status, 200);
+  const pdfJson = await upPdf.json();
+  assert.equal(pdfJson.storage, 'cloudflare-r2');
+  assert.equal(pdfJson.contentType, 'application/pdf');
+  assert.ok(pdfJson.url.endsWith('.pdf'));
+  assert.ok(pdfJson.downloadUrl.endsWith('?download=1'));
+
+  // GET ?download=1 returns Content-Disposition attachment with original fileName
+  const dlRes = await worker.fetch(new Request(pdfJson.downloadUrl), env, createCtx());
+  assert.equal(dlRes.status, 200);
+  assert.equal(dlRes.headers.get('Content-Type'), 'application/pdf');
+  assert.ok((dlRes.headers.get('Content-Disposition') || '').includes('bien-ban-cskh.pdf'));
+
+  // Block dangerous executable/HTML upload
+  const fdBad = new FormData();
+  fdBad.append('file', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 'evil.html');
+  const badRes = await worker.fetch(
+    new Request('https://edge.vinacore.pages.dev/edge/media/upload', { method: 'POST', body: fdBad }),
+    env,
+    createCtx()
+  );
+  assert.equal(badRes.status, 400);
+});
