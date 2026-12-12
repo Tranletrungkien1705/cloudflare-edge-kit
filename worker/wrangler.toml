@@ -36,6 +36,23 @@ ALLOWED_ORIGINS = "https://vinacore-portal.pages.dev"
 REQUIRE_ENCRYPTED_PAYLOAD = "0"
 
 # ==============================================================================
+# BAO VE GOI MIEN PHI $0 CLOUDFLARE (TU DONG DUNG TRUOC KHI TINH TIEN!)
+# - Workers Free : 100,000 req/ngay   -> Tu dong STOP o 85,000 req/ngay (85%)
+# - Workers AI   :  10,000 neurons/ng -> Tu dong STOP o  8,000 neurons/ng (80%)
+# - R2 Storage   :      10 GB/thang   -> Tu dong STOP o   8.5 GB (85%)
+# - R2 Class A   : 1,000,000/thang    -> Tu dong STOP o 850,000/thang (85%)
+# - R2 Class B   : 10,000,000/thang   -> Tu dong STOP o 8,500,000/thang (85%)
+# Dat CF_KILL_SWITCH = "1" de dung khan cap toan bo Cloudflare ngay lap tuc.
+# ==============================================================================
+CF_FREE_TIER_GUARD = "1"
+CF_KILL_SWITCH = "0"
+CF_FREE_MAX_DAILY_REQ = "85000"
+CF_FREE_MAX_DAILY_AI_NEURONS = "8000"
+CF_FREE_MAX_R2_BYTES = "9126805504"
+CF_FREE_MAX_R2_CLASS_A = "850000"
+CF_FREE_MAX_R2_CLASS_B = "8500000"
+
+# ==============================================================================
 # BAO MAT CLOUDFLARE EDGE KEY-K (KHONG BAO GIO GHI SECRET VAO FILE NAY!)
 # Dat Master Key K bang Cloudflare Worker Secret (ma hoa AES-256-GCM + HKDF-SHA256):
 #   cd worker

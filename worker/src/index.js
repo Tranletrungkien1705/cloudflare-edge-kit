@@ -19,6 +19,12 @@ import {
 import { handleEdgeMediaRequest } from './r2Media.js';
 import { handleEdgeEmailRequest } from './emailRelay.js';
 import { handleEdgeSsoRequest } from './ssoBroker.js';
+import {
+  buildFreeTierStoppedResponse,
+  consumeWorkerRequestBudget,
+  consumeWorkersAiBudget,
+  getQuotaGuardSnapshot,
+} from './freeTierGuard.js';
 
 export const DEFAULT_KEEP_WARM_KEYS = [];
 
@@ -546,6 +552,23 @@ export default {
       return new Response(null, { status: 204, headers: h });
     }
 
+    // 1.5 Free-Tier Quota Guard Telemetry Endpoint (always readable so admin can inspect $0 guard state)
+    if (url.pathname === '/edge/quota-guard' && request.method === 'GET') {
+      const snap = await getQuotaGuardSnapshot(env);
+      const qh = new Headers({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      applyCorsAndSecurity(qh, request, env);
+      return new Response(JSON.stringify(snap), { status: 200, headers: qh });
+    }
+
+    // 1.6 Hard Free-Tier Auto-Stop Gate — automatically stops Cloudflare service at 85% of 100k free daily requests (or CF_KILL_SWITCH=1)
+    const workerBudget = await consumeWorkerRequestBudget(env, ctx);
+    if (!workerBudget.allowed) {
+      return buildFreeTierStoppedResponse(workerBudget, request, env, applyCorsAndSecurity);
+    }
+
     // 2. Live Status Endpoint (30s Edge Cache)
     if (url.pathname === '/edge/status' && request.method === 'GET') {
       const statusCacheKey = new Request(`${url.origin}/edge/status`, { method: 'GET' });
@@ -687,6 +710,8 @@ export default {
 
       const tryWorkersAi = async () => {
         if (!env?.AI || typeof env.AI.run !== 'function') return null;
+        const aiBudget = await consumeWorkersAiBudget(env, ctx, 200);
+        if (!aiBudget.allowed) return null;
         const cfMessages = buildOpenAiMessages();
         const cfModels = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
         for (const cfModel of cfModels) {
@@ -830,6 +855,10 @@ export default {
       }
       if (!env?.AI || typeof env.AI.run !== 'function') {
         return new Response(JSON.stringify({ ok: false, error: 'WORKERS_AI_NOT_BOUND' }), { status: 503, headers: imgHeaders });
+      }
+      const imgBudget = await consumeWorkersAiBudget(env, ctx, 600);
+      if (!imgBudget.allowed) {
+        return buildFreeTierStoppedResponse(imgBudget, request, env, applyCorsAndSecurity);
       }
       const t0 = Date.now();
       const steps = Math.min(8, Math.max(2, Number(body?.steps || body?.num_steps || 4)));

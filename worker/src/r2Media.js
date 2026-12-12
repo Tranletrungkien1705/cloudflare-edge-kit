@@ -8,6 +8,13 @@
  *   DELETE /edge/media/:key    -> Delete from R2 + purge Edge Cache
  */
 
+import {
+  buildFreeTierStoppedResponse,
+  consumeR2ReadBudget,
+  consumeR2WriteBudget,
+  recordR2DeleteBytes,
+} from './freeTierGuard.js';
+
 const ALLOWED_MIME = new Set([
   // Images
   'image/png',
@@ -284,6 +291,11 @@ export async function handleEdgeMediaRequest(request, url, env, ctx, { applyCors
       bytes = parsed.bytes;
     }
 
+    const writeBudget = await consumeR2WriteBudget(env, ctx, bytes.byteLength);
+    if (!writeBudget.allowed) {
+      return buildFreeTierStoppedResponse(writeBudget, request, env, applyCorsAndSecurity);
+    }
+
     const rand = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`).replace(/-/g, '').slice(0, 16);
     const key = `${ownerType}/${ownerId}-${rand}.${ext}`;
 
@@ -336,6 +348,11 @@ export async function handleEdgeMediaRequest(request, url, env, ctx, { applyCors
       }
     }
 
+    const readBudget = await consumeR2ReadBudget(env, ctx);
+    if (!readBudget.allowed) {
+      return buildFreeTierStoppedResponse(readBudget, request, env, applyCorsAndSecurity);
+    }
+
     const obj = await env.MEDIA_BUCKET.get(key);
     if (!obj) {
       return jsonResp({ error: 'NOT_FOUND', message: 'Không tìm thấy tệp trên Cloudflare R2.' }, 404);
@@ -373,7 +390,11 @@ export async function handleEdgeMediaRequest(request, url, env, ctx, { applyCors
     if (!isAuthorizedWrite(request, env, isAllowedOrigin)) {
       return jsonResp({ error: 'FORBIDDEN', message: 'Không có quyền xóa tệp.' }, 403);
     }
+    const existingHead = typeof env.MEDIA_BUCKET.head === 'function'
+      ? await env.MEDIA_BUCKET.head(key).catch(() => null)
+      : null;
     await env.MEDIA_BUCKET.delete(key);
+    if (existingHead?.size) recordR2DeleteBytes(existingHead.size);
     if (edgeCache?.delete && ctx?.waitUntil) {
       ctx.waitUntil(edgeCache.delete(new Request(`${url.origin}/edge/media/${key}`, { method: 'GET' })));
     }

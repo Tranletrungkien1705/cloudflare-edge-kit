@@ -104,7 +104,7 @@ function redirectResponse(location, extraCookies = []) {
   return new Response(null, { status: 302, headers });
 }
 
-async function postJsonWithRetry(fetchImpl, url, payload, attempts = 2) {
+async function postJsonWithRetry(fetchImpl, url, payload, attempts = 3) {
   let lastResp = null;
   let lastJson = null;
   for (let i = 0; i < attempts; i++) {
@@ -113,7 +113,7 @@ async function postJsonWithRetry(fetchImpl, url, payload, attempts = 2) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.timeout(20000),
       });
       lastResp = resp;
       try {

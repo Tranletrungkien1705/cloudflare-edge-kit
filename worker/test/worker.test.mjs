@@ -772,3 +772,89 @@ test('16. Edge SSO Broker: establish, silent 0-click check handoff, logout, and 
   assert.equal(loRes.status, 302);
   assert.ok((loRes.headers.get('Set-Cookie') || '').includes('Max-Age=0'));
 });
+
+test('17. Cloudflare Free-Tier Auto-Stop Guard stops Workers, Workers AI, R2, and Kill Switch before any paid tier', async () => {
+  const { __resetFreeTierGuardForTest } = await import('../src/freeTierGuard.js');
+  __resetFreeTierGuardForTest();
+
+  // 1. Telemetry endpoint reports $0 guarantee & configured caps
+  const snapRes = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/quota-guard'),
+    { __SKIP_R2_LEDGER: '1', CF_FREE_MAX_DAILY_REQ: '2', CF_FREE_MAX_DAILY_AI_NEURONS: '500', CF_FREE_MAX_R2_BYTES: '50' },
+    createCtx()
+  );
+  assert.equal(snapRes.status, 200);
+  const snap = await snapRes.json();
+  assert.equal(snap.guaranteedMonthlyCostUsd, 0);
+  assert.equal(snap.quotas.workerDailyRequests.hardStopAt, 2);
+
+  // 2. Manual Kill Switch immediately stops all services with 503
+  const killRes = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/status'),
+    { __SKIP_R2_LEDGER: '1', CF_KILL_SWITCH: '1' },
+    createCtx()
+  );
+  assert.equal(killRes.status, 503);
+  const killJson = await killRes.json();
+  assert.equal(killJson.stopped, true);
+  assert.equal(killJson.error, 'CLOUDFLARE_KILL_SWITCH_ACTIVE');
+
+  // 3. Daily Workers cap auto-stops on the 3rd request (limit = 2)
+  const capEnv = { __SKIP_R2_LEDGER: '1', CF_FREE_MAX_DAILY_REQ: '2' };
+  const r1 = await worker.fetch(new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/status'), capEnv, createCtx());
+  const r2 = await worker.fetch(new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/status'), capEnv, createCtx());
+  const r3 = await worker.fetch(new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/sso/status'), capEnv, createCtx());
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(r3.status, 503);
+  const r3Json = await r3.json();
+  assert.equal(r3Json.error, 'CLOUDFLARE_FREE_TIER_STOPPED');
+  assert.equal(r3Json.guaranteedCostUsd, 0);
+
+  // 4. Workers AI cap auto-stops before calling env.AI.run()
+  __resetFreeTierGuardForTest();
+  let aiCalled = 0;
+  const aiEnv = {
+    __SKIP_R2_LEDGER: '1',
+    CF_FREE_MAX_DAILY_AI_NEURONS: '400',
+    AI: { async run() { aiCalled++; return { image: 'x'.repeat(300) }; } },
+  };
+  const aiRes = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/ai/image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'test image' }),
+    }),
+    aiEnv,
+    createCtx()
+  );
+  assert.equal(aiRes.status, 503);
+  assert.equal(aiCalled, 0);
+  const aiJson = await aiRes.json();
+  assert.equal(aiJson.error, 'CLOUDFLARE_AI_FREE_TIER_STOPPED');
+
+  // 5. R2 storage cap auto-stops upload before bucket.put()
+  __resetFreeTierGuardForTest();
+  let putCalled = 0;
+  const r2Env = {
+    __SKIP_R2_LEDGER: '1',
+    CF_FREE_MAX_R2_BYTES: '10',
+    MEDIA_BUCKET: { async put() { putCalled++; }, async get() { return null; } },
+  };
+  const svgB64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64');
+  const r2Res = await worker.fetch(
+    new Request('https://vinacore-edge-gateway.kientlt59.workers.dev/edge/media/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://minisso-pw2f.onrender.com' },
+      body: JSON.stringify({ ownerType: 'avatar', ownerId: 'u1', fileName: 'a.svg', dataUrl: `data:image/svg+xml;base64,${svgB64}` }),
+    }),
+    r2Env,
+    createCtx()
+  );
+  assert.equal(r2Res.status, 503);
+  assert.equal(putCalled, 0);
+  const r2Json = await r2Res.json();
+  assert.equal(r2Json.error, 'CLOUDFLARE_R2_STORAGE_STOPPED');
+
+  __resetFreeTierGuardForTest();
+});
