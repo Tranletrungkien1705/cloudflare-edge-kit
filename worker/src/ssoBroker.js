@@ -19,7 +19,7 @@ const COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60; // 14 days
 const DEFAULT_SSO_ORIGIN = 'https://minisso-pw2f.onrender.com';
 
 const ALLOWED_VINA_RENDER_HOST =
-  /^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub)(-[a-z0-9]+)?\.onrender\.com$/i;
+  /^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub|vinacore-[a-z0-9-]+)(-[a-z0-9-]+)?\.(onrender\.com|vercel\.app)$/i;
 
 export function parseCookieValue(cookieHeader, name) {
   if (!cookieHeader || typeof cookieHeader !== 'string') return '';
