@@ -16,7 +16,8 @@
 
 const EDGE_RT_COOKIE = 'vc_edge_rt';
 const COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60; // 14 days
-const DEFAULT_SSO_ORIGIN = 'https://minisso-pw2f.onrender.com';
+const DEFAULT_SSO_ORIGIN = 'https://vinacore-minisso.vercel.app';
+const FALLBACK_SSO_ORIGIN = 'https://minisso-pw2f.onrender.com';
 
 const ALLOWED_VINA_RENDER_HOST =
   /^(mini[a-z0-9-]+|qinvoicelite|macroflowatlas|dropshipopsvn|personalopshub|vinacore-[a-z0-9-]+)(-[a-z0-9-]+)?\.(onrender\.com|vercel\.app)$/i;
@@ -78,6 +79,27 @@ export function isAllowedSsoTarget(rawUrl, env, registryHosts = new Set()) {
 function resolveSsoOrigin(env) {
   const raw = (env?.SSO_ORIGIN || DEFAULT_SSO_ORIGIN).trim().replace(/\/+$/, '');
   return raw || DEFAULT_SSO_ORIGIN;
+}
+
+function resolveSsoOriginCandidates(env) {
+  const explicit = String(env?.SSO_ORIGIN || '').trim().replace(/\/+$/, '');
+  if (explicit) {
+    return Array.from(new Set([explicit, explicit === DEFAULT_SSO_ORIGIN ? FALLBACK_SSO_ORIGIN : null].filter(Boolean)));
+  }
+  return [DEFAULT_SSO_ORIGIN, FALLBACK_SSO_ORIGIN];
+}
+
+async function postSsoWithFallback(fetchImpl, env, relativePath, payload, attemptsPerOrigin = 2) {
+  const origins = resolveSsoOriginCandidates(env);
+  let last = { resp: null, json: null };
+  for (const base of origins) {
+    const res = await postJsonWithRetry(fetchImpl, `${base}${relativePath}`, payload, attemptsPerOrigin);
+    if (res.resp && res.resp.status < 500 && res.resp.status !== 429) {
+      return res;
+    }
+    last = res;
+  }
+  return last;
 }
 
 function buildCookieHeader(value, maxAgeSec, isHttps) {
@@ -175,7 +197,7 @@ export async function handleEdgeSsoRequest(request, url, env, ctx, deps) {
 
     const cookies = [];
     if (ticket) {
-      const { resp, json } = await postJsonWithRetry(fetchImpl, `${ssoOrigin}/api/auth/handoff/exchange`, {
+      const { resp, json } = await postSsoWithFallback(fetchImpl, env, '/api/auth/handoff/exchange', {
         ticket,
         targetOrigin: url.origin,
       });
@@ -204,7 +226,7 @@ export async function handleEdgeSsoRequest(request, url, env, ctx, deps) {
       return redirectResponse(fallbackSignin);
     }
 
-    const { resp, json } = await postJsonWithRetry(fetchImpl, `${ssoOrigin}/api/auth/handoff/mint`, {
+    const { resp, json } = await postSsoWithFallback(fetchImpl, env, '/api/auth/handoff/mint', {
       refreshToken: edgeRt,
       targetOrigin,
     });
@@ -232,7 +254,7 @@ export async function handleEdgeSsoRequest(request, url, env, ctx, deps) {
 
     if (edgeRt) {
       // Await revocation so MiniSSO DB marks the entire session + all apps' refresh tokens revoked BEFORE browser redirects!
-      await postJsonWithRetry(fetchImpl, `${ssoOrigin}/api/auth/handoff/revoke`, {
+      await postSsoWithFallback(fetchImpl, env, '/api/auth/handoff/revoke', {
         refreshToken: edgeRt,
         reason: 'EdgeSsoGlobalLogout',
       }, 2).catch(() => {});

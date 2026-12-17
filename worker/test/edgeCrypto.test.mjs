@@ -41,8 +41,9 @@ async function doHandshake(env, origin = ALLOWED_ORIGIN) {
   return { res, body: await res.json() };
 }
 
-test('1. APP_REGISTRY has 39 apps, fixed MiniNotify origin & 4 new isolated/ecosystem apps', () => {
-  assert.equal(APP_REGISTRY.length, 39, `Expected 39 apps, got ${APP_REGISTRY.length}`);
+test('1. APP_REGISTRY has 40 apps, fixed MiniNotify origin & ecosystem apps', () => {
+  assert.equal(APP_REGISTRY.length, 40, `Expected 40 apps, got ${APP_REGISTRY.length}`);
+  assert.ok(APP_BY_KEY.copilothub, 'Expected copilothub in APP_BY_KEY');
   assert.equal(APP_BY_KEY.notify.origin, 'https://mininotify-take.onrender.com');
   assert.equal(APP_BY_KEY.dropship.origin, 'https://dropshipopsvn.onrender.com');
   assert.equal(APP_BY_KEY.dropship.publicIsolated, true);

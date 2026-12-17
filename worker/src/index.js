@@ -31,11 +31,11 @@ export const DEFAULT_KEEP_WARM_KEYS = [];
 export const APP_REGISTRY = [
   // 4 Default 24/7 Keep-Warm Flagships (1 app per Render account)
   { key: 'dms', name: 'MiniDMS', prefix: '/dms', origin: 'https://minidms-tk.onrender.com', healthPath: '/healthz', account: 'acc-1' },
-  { key: 'sso', name: 'MiniSSO', prefix: '/sso', origin: 'https://minisso-pw2f.onrender.com', healthPath: '/healthz', account: 'acc-5' },
+  { key: 'sso', name: 'MiniSSO', prefix: '/sso', origin: 'https://minisso-pw2f.onrender.com', healthPath: '/healthz', account: 'acc-5', vercelOffloaded: true },
   { key: 'macro', name: 'MacroFlowAtlas', prefix: '/macro', origin: 'https://macroflowatlas.onrender.com', healthPath: '/api/v1/health', account: 'acc-3' },
   { key: 'contract', name: 'MiniContract', prefix: '/contract', origin: 'https://minicontract-512u.onrender.com', healthPath: '/healthz', account: 'acc-4' },
 
-  // Remaining 35 Live Services across 4 accounts (39 total)
+  // Remaining Live Services (balanced + Vercel-offloaded hot layers noted)
   { key: 'cskh', name: 'MiniCSKH', prefix: '/cskh', origin: 'https://minicskh-2afa.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'loyalty', name: 'MiniLoyalty', prefix: '/loyalty', origin: 'https://miniloyalty-28im.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'pay', name: 'MiniPay', prefix: '/pay', origin: 'https://minipay-yvvf.onrender.com', healthPath: '/healthz', account: 'acc-4' },
@@ -53,14 +53,14 @@ export const APP_REGISTRY = [
   { key: 'booking', name: 'MiniBooking', prefix: '/booking', origin: 'https://minibooking-ufn2.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'sales', name: 'MiniSales', prefix: '/sales', origin: 'https://minisales-vy1f.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'parts', name: 'MiniParts', prefix: '/parts', origin: 'https://miniparts-yzv3.onrender.com', healthPath: '/healthz', account: 'acc-5' },
-  { key: 'rbac', name: 'MiniRBAC', prefix: '/rbac', origin: 'https://minirbac-0tip.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'rbac', name: 'MiniRBAC', prefix: '/rbac', origin: 'https://minirbac-0tip.onrender.com', healthPath: '/healthz', account: 'vercel', vercelOffloaded: true },
   { key: 'hr', name: 'MiniHR', prefix: '/hr', origin: 'https://minihr-yukw.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'geo', name: 'MiniGeo', prefix: '/geo', origin: 'https://minigeo.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'form', name: 'MiniForm', prefix: '/form', origin: 'https://miniform-kq7n.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'origin', name: 'MiniOrigin', prefix: '/origin', origin: 'https://miniorigin-huug.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'sign', name: 'MiniSign', prefix: '/sign', origin: 'https://minisign.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'promo', name: 'MiniPromo', prefix: '/promo', origin: 'https://minipromo.onrender.com', healthPath: '/healthz', account: 'acc-2' },
-  { key: 'notify', name: 'MiniNotify', prefix: '/notify', origin: 'https://mininotify-take.onrender.com', healthPath: '/healthz', account: 'acc-3' },
+  { key: 'notify', name: 'MiniNotify', prefix: '/notify', origin: 'https://mininotify-take.onrender.com', healthPath: '/healthz', account: 'vercel', vercelOffloaded: true },
   { key: 'reconcile', name: 'MiniReconcile', prefix: '/reconcile', origin: 'https://minireconcile-tw1x.onrender.com', healthPath: '/healthz', account: 'acc-3' },
   { key: 'insurance', name: 'MiniInsurance', prefix: '/insurance', origin: 'https://miniinsurance-n1vy.onrender.com', healthPath: '/healthz', account: 'acc-4' },
   { key: 'pim', name: 'MiniPIM', prefix: '/pim', origin: 'https://minipim-26na.onrender.com', healthPath: '/healthz', account: 'acc-5' },
@@ -70,7 +70,8 @@ export const APP_REGISTRY = [
   { key: 'dropship', name: 'DropshipOpsVN', prefix: '/dropship', origin: 'https://dropshipopsvn.onrender.com', healthPath: '/healthz', account: 'acc-3', publicIsolated: true },
   { key: 'veloca', name: 'MiniVeloca', prefix: '/veloca', origin: 'https://miniveloca-yyff.onrender.com', healthPath: '/healthz', account: 'acc-2' },
   { key: 'hcc', name: 'MiniHCC', prefix: '/hcc', origin: 'https://minihcc-uwy3.onrender.com', healthPath: '/healthz', account: 'acc-2' },
-  { key: 'devhub', name: 'MiniDevHub', prefix: '/devhub', origin: 'https://minidevhub-pxrc.onrender.com', healthPath: '/healthz', account: 'acc-2' },
+  { key: 'devhub', name: 'MiniDevHub', prefix: '/devhub', origin: 'https://minidevhub-pxrc.onrender.com', healthPath: '/healthz', account: 'vercel', vercelOffloaded: true },
+  { key: 'copilothub', name: 'MiniCopilotHub', prefix: '/copilothub', origin: 'https://minicopilothub.onrender.com', healthPath: '/healthz', account: 'vercel', vercelOffloaded: true },
 ];
 
 export const APP_BY_KEY = Object.fromEntries(APP_REGISTRY.map(app => [app.key, app]));
