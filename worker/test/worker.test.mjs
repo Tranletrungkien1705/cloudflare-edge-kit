@@ -121,13 +121,13 @@ test('1. Prefix routing resolves all 35+ apps, strips unsafe headers, blocks ope
 test('2. scheduled() Cron pings all 4 keep-warm targets cleanly, handles partial failures & warns on account collision', async () => {
   const pingedUrls = [];
   const env = {
-    KEEP_WARM_KEYS: 'dms,sso,macro,contract',
+    KEEP_WARM_KEYS: 'booking,sso,macro,contract',
     __FETCH: async url => {
       pingedUrls.push(String(url));
       if (String(url).includes('minicontract')) {
         throw new Error('ECONNRESET');
       }
-      if (String(url).includes('minidms')) {
+      if (String(url).includes('minibooking')) {
         return new Response('booting', { status: 503 });
       }
       return new Response('ok', { status: 200 });
@@ -136,7 +136,7 @@ test('2. scheduled() Cron pings all 4 keep-warm targets cleanly, handles partial
 
   const summary = await worker.scheduled({ cron: '*/10 * * * *' }, env, createCtx());
   assert.equal(pingedUrls.length, 4);
-  assert.ok(pingedUrls.includes('https://minidms-tk.onrender.com/healthz'));
+  assert.ok(pingedUrls.includes('https://minibooking-v2.onrender.com/healthz'));
   assert.ok(pingedUrls.includes('https://minisso-pw2f.onrender.com/healthz'));
   assert.ok(pingedUrls.includes('https://macroflowatlas.onrender.com/api/v1/health'));
   assert.ok(pingedUrls.includes('https://minicontract-512u.onrender.com/healthz'));
@@ -148,7 +148,7 @@ test('2. scheduled() Cron pings all 4 keep-warm targets cleanly, handles partial
   // Quota collision warning when >1 app on same Render account
   const warnCfg = getKeepWarmConfig({ KEEP_WARM_KEYS: 'dms,mobile,sso,macro' });
   assert.equal(warnCfg.quotaSafe, false);
-  assert.ok(warnCfg.warnings.some(w => w.includes('acc-1')));
+  assert.ok(warnCfg.warnings.some(w => w.includes('acc-5')));
 });
 
 test('3. Edge cache caches safe public GETs and SKIPS requests with Authorization or Cookie', async () => {
@@ -298,7 +298,7 @@ test('6. Security #3: Protocol-relative SSRF (/dms//evil.com & backslash paths) 
     },
   };
 
-  // Standard fetch: /dms//evil.com/api must normalize to minidms-tk.onrender.com, never evil.com
+  // Standard fetch: /dms//evil.com/api must normalize to minidms-v2.onrender.com, never evil.com
   const res = await worker.fetch(
     new Request('https://edge.vinacore.pages.dev/dms//evil.com/api?x=1', {
       headers: { Authorization: 'Bearer secret', Cookie: 'sid=1' },
@@ -308,10 +308,10 @@ test('6. Security #3: Protocol-relative SSRF (/dms//evil.com & backslash paths) 
   );
   assert.equal(res.status, 200);
   assert.equal(fetchedUrls.length, 1);
-  assert.equal(new URL(fetchedUrls[0]).origin, 'https://minidms-tk.onrender.com');
-  assert.equal(fetchedUrls[0], 'https://minidms-tk.onrender.com/evil.com/api?x=1');
+  assert.equal(new URL(fetchedUrls[0]).origin, 'https://minidms-v2.onrender.com');
+  assert.equal(fetchedUrls[0], 'https://minidms-v2.onrender.com/evil.com/api?x=1');
 
-  // WebSocket pass-through: /dms//evil.com/hubs/chat must also stay on minidms-tk.onrender.com
+  // WebSocket pass-through: /dms//evil.com/hubs/chat must also stay on minidms-v2.onrender.com
   const wsRes = await worker.fetch(
     new Request('https://edge.vinacore.pages.dev/dms//evil.com/hubs/chat', {
       headers: { Upgrade: 'websocket', Connection: 'Upgrade' },
@@ -320,20 +320,20 @@ test('6. Security #3: Protocol-relative SSRF (/dms//evil.com & backslash paths) 
     createCtx()
   );
   assert.equal(wsRes.status, 200);
-  assert.equal(new URL(fetchedUrls[1]).origin, 'https://minidms-tk.onrender.com');
+  assert.equal(new URL(fetchedUrls[1]).origin, 'https://minidms-v2.onrender.com');
 
   // Backslash in leading authority position is flagged by resolveRoute
   const badResolved = resolveRoute('/dms/\\evil.com/api', {});
   assert.equal(badResolved.invalidPath, true);
 
-  // Even with raw backslash or encoded %5C in Request URL, upstream origin MUST stay minidms-tk.onrender.com
+  // Even with raw backslash or encoded %5C in Request URL, upstream origin MUST stay minidms-v2.onrender.com
   const resBs = await worker.fetch(
     new Request('https://edge.vinacore.pages.dev/dms/\\evil.com/api?x=2'),
     env,
     createCtx()
   );
   assert.equal(resBs.status, 200);
-  assert.equal(new URL(fetchedUrls[2]).origin, 'https://minidms-tk.onrender.com');
+  assert.equal(new URL(fetchedUrls[2]).origin, 'https://minidms-v2.onrender.com');
 
   const resEncBs = await worker.fetch(
     new Request('https://edge.vinacore.pages.dev/dms/%5Cevil.com/api?x=3'),
@@ -341,13 +341,13 @@ test('6. Security #3: Protocol-relative SSRF (/dms//evil.com & backslash paths) 
     createCtx()
   );
   assert.equal(resEncBs.status, 200);
-  assert.equal(new URL(fetchedUrls[3]).origin, 'https://minidms-tk.onrender.com');
+  assert.equal(new URL(fetchedUrls[3]).origin, 'https://minidms-v2.onrender.com');
 });
 
 test('7. Security #4: Backslash (/\\evil.com) and protocol-relative (//evil.com) redirects are blocked', async () => {
   // Direct unit checks on sanitizeRedirectLocation for both root (stripPrefix='') and prefixed routes
   const rootMatch = { origin: 'https://minisso-pw2f.onrender.com', stripPrefix: '' };
-  const dmsMatch = { origin: 'https://minidms-tk.onrender.com', stripPrefix: '/dms' };
+  const dmsMatch = { origin: 'https://minidms-v2.onrender.com', stripPrefix: '/dms' };
 
   assert.equal(sanitizeRedirectLocation('/\\evil.com', rootMatch, 'https://vinacore-portal.pages.dev'), null);
   assert.equal(sanitizeRedirectLocation('/\\evil.com', dmsMatch, 'https://vinacore-portal.pages.dev'), null);
@@ -486,7 +486,7 @@ test('8. Security #5: X-Api-Key bypasses cache, private/Set-Cookie never cached,
 
   // E. Exact allowlisted origins (deployed origin, dev localhost, ALLOWED_ORIGINS) receive CORS headers
   assert.equal(isAllowedOrigin('https://vinacore-portal.pages.dev', env), true);
-  assert.equal(isAllowedOrigin('https://minidms-tk.onrender.com', env), true);
+  assert.equal(isAllowedOrigin('https://minidms-v2.onrender.com', env), true);
   assert.equal(isAllowedOrigin('http://localhost:5173', env), true);
   assert.equal(isAllowedOrigin('https://app.vinacore.vn', env), true);
 });

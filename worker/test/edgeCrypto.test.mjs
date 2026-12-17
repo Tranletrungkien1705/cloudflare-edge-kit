@@ -405,7 +405,7 @@ test('3. Red-Team Adversarial Suite (12+ attack vectors against Edge Key-K Shiel
     const res = await worker.fetch(
       new Request('https://edge.vinacore.pages.dev/dms/api/v1/orders', {
         method: 'POST',
-        headers: makeEncHeaders(nonce, { Origin: 'https://minidms-tk.onrender.com' }),
+        headers: makeEncHeaders(nonce, { Origin: 'https://minidms-v2.onrender.com' }),
         body: envelopeJson,
       }),
       env,
